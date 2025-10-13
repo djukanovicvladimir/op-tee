@@ -39,5 +39,19 @@
 /* The function IDs implemented in this TA */
 #define TA_ATTACK_CMD_INC_VALUE		0
 #define TA_ATTACK_CMD_DEC_VALUE		1
+// #define TA_ATTACK_CMD_CREATE_KEY		0
+// #define TA_ATTACK_CMD_RECEIVE_KEY		1
+// #define TA_ATTACK_CMD_DELETE_KEY		2
+// #define TA_ATTACK_CMD_OUTPUT_KEY		3
+// #define TA_ATTACK_CMD_ENCRYPT			4
+// #define TA_ATTACK_CMD_DECRYPT			5
+
+/* AES key sizes */
+#define AES_KEY_SIZE_128				16
+#define AES_KEY_SIZE_192				24
+#define AES_KEY_SIZE_256				32
+
+/* Maximum number of stored keys */
+#define MAX_STORED_KEYS					8
 
 #endif /*TA_ATTACK_H*/

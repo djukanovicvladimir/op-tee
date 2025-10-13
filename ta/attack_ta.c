@@ -30,69 +30,43 @@
 
 #include <attack_ta.h>
 
-/*
- * Called when the instance of the TA is created. This is the first call in
- * the TA.
+/* Key storage structure */
+typedef struct {
+	bool in_use;
+	TEE_ObjectHandle key_handle;
+	uint32_t key_size;
+} stored_key_t;
+
+/* Global key storage - each session can have 1 key */
+static stored_key_t* key_storage;
+
+/* Session context: containing key ID */
+struct attack_ta_sess {
+	uint32_t key_id;
+};
+
+/* ============================================================
+ * Helper functions
+ * ============================================================
  */
-TEE_Result TA_CreateEntryPoint(void)
-{
-	DMSG("has been called");
-
-	return TEE_SUCCESS;
-}
-
-/*
- * Called when the instance of the TA is destroyed if the TA has not
- * crashed or panicked. This is the last call in the TA.
- */
-void TA_DestroyEntryPoint(void)
-{
-	DMSG("has been called");
-}
-
-/*
- * Called when a new session is opened to the TA. *sess_ctx can be updated
- * with a value to be able to identify this session in subsequent calls to the
- * TA. In this function you will normally do the global initialization for the
- * TA.
- */
-TEE_Result TA_OpenSessionEntryPoint(uint32_t param_types,
-		TEE_Param __maybe_unused params[4],
-		void __maybe_unused **sess_ctx)
-{
-	uint32_t exp_param_types = TEE_PARAM_TYPES(TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE);
-
-	DMSG("has been called");
-
-	if (param_types != exp_param_types)
-		return TEE_ERROR_BAD_PARAMETERS;
-
-	/* Unused parameters */
-	(void)&params;
-	(void)&sess_ctx;
-
-	/*
-	 * The DMSG() macro is non-standard, TEE Internal API doesn't
-	 * specify any means to logging from a TA.
-	 */
-	IMSG("Hello World!\n");
-
-	/* If return value != TEE_SUCCESS the session will not be created. */
-	return TEE_SUCCESS;
-}
 
 /*
- * Called when a session is closed, sess_ctx hold the value that was
- * assigned by TA_OpenSessionEntryPoint().
+ * Find a free slot in key storage
  */
-void TA_CloseSessionEntryPoint(void __maybe_unused *sess_ctx)
+static uint32_t find_free_slot()
 {
-	(void)&sess_ctx; /* Unused parameter */
-	IMSG("Goodbye!\n");
+	for (uint32_t i = 0; i < MAX_STORED_KEYS; i++) {
+		if (!key_storage[i].in_use) {
+			return i;
+		}
+	}
+	return MAX_STORED_KEYS;
 }
+
+/* ============================================================
+ * Command functions
+ * ============================================================
+ */
 
 static TEE_Result inc_value(uint32_t param_types,
 	TEE_Param params[4])
@@ -133,6 +107,101 @@ static TEE_Result dec_value(uint32_t param_types,
 
 	return TEE_SUCCESS;
 }
+
+/* ============================================================
+ * Trusted Application interface
+ * ============================================================
+ */
+
+/*
+ * Called when the instance of the TA is created. This is the first call in
+ * the TA.
+ */
+TEE_Result TA_CreateEntryPoint(void)
+{
+	DMSG("has been called");
+
+	/* Allocate space for keys & fill with 0s */
+	key_storage = TEE_Malloc(sizeof(stored_key_t) * MAX_STORED_KEYS, 0);
+	if (!key_storage)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	TEE_MemFill(key_storage, 0, sizeof(stored_key_t) * MAX_STORED_KEYS);
+	return TEE_SUCCESS;
+}
+
+/*
+ * Called when the instance of the TA is destroyed if the TA has not
+ * crashed or panicked. This is the last call in the TA.
+ */
+void TA_DestroyEntryPoint(void)
+{
+	DMSG("has been called");
+	/* Clean up any stored keys */
+	for (uint32_t i = 0; i < MAX_STORED_KEYS; i++) {
+		if (key_storage[i].in_use) {
+			TEE_FreeTransientObject(key_storage[i].key_handle);
+			key_storage[i].in_use = false;
+		}
+	}
+	/* Free keys */
+	TEE_Free(key_storage);
+}
+
+/*
+ * Called when a new session is opened to the TA. *sess_ctx can be updated
+ * with a value to be able to identify this session in subsequent calls to the
+ * TA. In this function you will normally do the global initialization for the
+ * TA.
+ */
+TEE_Result TA_OpenSessionEntryPoint(uint32_t param_types,
+		TEE_Param __maybe_unused params[4],
+		void **sess_ctx)
+{
+	struct attack_ta_sess *sess;
+	// uint32_t exp_param_types = TEE_PARAM_TYPES(TEE_PARAM_TYPE_NONE,
+	// 					   TEE_PARAM_TYPE_NONE,
+	// 					   TEE_PARAM_TYPE_NONE,
+	// 					   TEE_PARAM_TYPE_NONE);
+	// if (param_types != exp_param_types)
+	// 	return TEE_ERROR_BAD_PARAMETERS;
+	DMSG("has been called");
+
+	/* Find available key slot */
+	uint32_t key_id = find_free_slot();
+	if (key_id == MAX_STORED_KEYS)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	/* Allocate session context */
+	sess = TEE_Malloc(sizeof(*sess), 0);
+	if (!sess)
+		return TEE_ERROR_OUT_OF_MEMORY;
+
+	sess->key_id = key_id;
+	*sess_ctx = (void *)sess;
+	DMSG("Session %p: newly allocated", *sess_ctx);
+	
+	/* Unused parameters */
+	(void)&params;
+
+	/* If return value != TEE_SUCCESS the session will not be created. */
+	return TEE_SUCCESS;
+}
+
+/*
+ * Called when a session is closed, sess_ctx hold the value that was
+ * assigned by TA_OpenSessionEntryPoint().
+ */
+void TA_CloseSessionEntryPoint(void *sess_ctx)
+{
+	struct attack_ta_sess *sess;
+
+	/* Free session context */
+	DMSG("Session %p: release session", sess_ctx);
+	sess = (struct aes_cipher *)sess_ctx;
+	TEE_Free(sess);
+}
+
 /*
  * Called when a TA is invoked. sess_ctx hold that value that was
  * assigned by TA_OpenSessionEntryPoint(). The rest of the paramters
