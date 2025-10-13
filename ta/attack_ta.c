@@ -68,43 +68,149 @@ static uint32_t find_free_slot()
  * ============================================================
  */
 
-static TEE_Result inc_value(uint32_t param_types,
+/*
+ * Create a new random AES key
+ * in	params[0].value.a 		key_size (16, 24, or 32 bytes)
+ */
+static TEE_Result cmd_create_key(void *sess_ctx,
+	uint32_t param_types,
 	TEE_Param params[4])
 {
-	uint32_t exp_param_types = TEE_PARAM_TYPES(TEE_PARAM_TYPE_VALUE_INOUT,
-						   TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE);
+	struct attack_ta_sess *sess;
+	TEE_Result res;
+	TEE_ObjectHandle key_handle = TEE_HANDLE_NULL;
+	uint32_t key_size;
 
-	DMSG("has been called");
-
-	if (param_types != exp_param_types)
+	/* Validate key size */
+	key_size = params[0].value.a;
+	if (key_size != AES_KEY_SIZE_128 && 
+		key_size != AES_KEY_SIZE_192 && 
+		key_size != AES_KEY_SIZE_256) {
 		return TEE_ERROR_BAD_PARAMETERS;
+	}
 
-	IMSG("Got value: %u from NW", params[0].value.a);
-	params[0].value.a++;
-	IMSG("Increase value to: %u", params[0].value.a);
+	/* Allocate transient object for AES key */
+	res = TEE_AllocateTransientObject(TEE_TYPE_AES, key_size * 8, &key_handle);
+	if (res != TEE_SUCCESS)
+		return res;
 
+	/* Generate random key */
+	res = TEE_GenerateKey(key_handle, key_size * 8, NULL, 0);
+	if (res != TEE_SUCCESS) {
+		TEE_FreeTransientObject(key_handle);
+		return res;
+	}
+
+	/* Store the key */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	key_storage[sess->key_id].in_use = true;
+	key_storage[sess->key_id].key_handle = key_handle;
+	key_storage[sess->key_id].key_size = key_size;
+
+	DMSG("ID %u: Created AES key with size %u bytes", sess->key_id, key_size);
 	return TEE_SUCCESS;
 }
 
-static TEE_Result dec_value(uint32_t param_types,
+/*
+ * Receive and store an AES key from normal world
+ * in	params[0].memref		key data
+ */
+static TEE_Result cmd_receive_key(void *sess_ctx,
+	uint32_t param_types,
 	TEE_Param params[4])
 {
-	uint32_t exp_param_types = TEE_PARAM_TYPES(TEE_PARAM_TYPE_VALUE_INOUT,
-						   TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE,
-						   TEE_PARAM_TYPE_NONE);
+	struct attack_ta_sess *sess;
+	TEE_Result res;
+	TEE_ObjectHandle key_handle = TEE_HANDLE_NULL;
+	TEE_Attribute attr;
+	uint32_t key_size;
 
-	DMSG("has been called");
-
-	if (param_types != exp_param_types)
+	/* Validate key size */
+	key_size = params[0].memref.size;
+	if (key_size != AES_KEY_SIZE_128 && 
+		key_size != AES_KEY_SIZE_192 && 
+		key_size != AES_KEY_SIZE_256) {
 		return TEE_ERROR_BAD_PARAMETERS;
+	}
 
-	IMSG("Got value: %u from NW", params[0].value.a);
-	params[0].value.a--;
-	IMSG("Decrease value to: %u", params[0].value.a);
+	/* Allocate transient object for AES key */
+	res = TEE_AllocateTransientObject(TEE_TYPE_AES, key_size * 8, &key_handle);
+	if (res != TEE_SUCCESS)
+		return res;
 
+	/* Initialize attribute with key material */
+	TEE_InitRefAttribute(
+		&attr, TEE_ATTR_SECRET_VALUE, 
+		params[0].memref.buffer, key_size
+	);
+
+	/* Populate the key */
+	res = TEE_PopulateTransientObject(key_handle, &attr, 1);
+	if (res != TEE_SUCCESS) {
+		TEE_FreeTransientObject(key_handle);
+		return res;
+	}
+
+	/* Store the key */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	key_storage[sess->key_id].in_use = true;
+	key_storage[sess->key_id].key_handle = key_handle;
+	key_storage[sess->key_id].key_size = key_size;
+
+	DMSG("ID %u: Received and stored AES key with size %u bytes", sess->key_id, key_size);
+	return TEE_SUCCESS;
+}
+
+/*
+ * Delete the stored key
+ */
+static TEE_Result cmd_delete_key(void *sess_ctx,
+	uint32_t param_types,
+	TEE_Param params[4])
+{
+	struct attack_ta_sess *sess;
+	
+	/* Free the key object */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	TEE_FreeTransientObject(key_storage[sess->key_id].key_handle);
+	key_storage[sess->key_id].key_handle = TEE_HANDLE_NULL;
+
+	DMSG("ID %u: Deleted key", sess->key_id);
+	return TEE_SUCCESS;
+}
+
+/*
+ * Output the stored key to normal world
+ * out	params[0].memref 		output buffer for key data
+ */
+static TEE_Result cmd_output_key(void *sess_ctx,
+	uint32_t param_types,
+	TEE_Param params[4])
+{
+	struct attack_ta_sess *sess;
+	TEE_Result res;
+	TEE_Attribute attr;
+
+	/* Validate output buffer size */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	if (params[0].memref.size < key_storage[sess->key_id].key_size)
+		return TEE_ERROR_SHORT_BUFFER;
+
+	/* Check that key exists */
+	if (key_storage[sess->key_id].key_handle == TEE_HANDLE_NULL)
+		return TEE_ERROR_NO_DATA;
+
+	/* Get key material */
+	res = TEE_GetObjectBufferAttribute(
+		key_storage[sess->key_id].key_handle,
+		TEE_ATTR_SECRET_VALUE,
+		params[0].memref.buffer,
+		&params[0].memref.size
+	);
+	if (res != TEE_SUCCESS)
+		return res;
+
+	DMSG("ID %u: Output key with size %u bytes", sess->key_id, params[1].memref.size);
 	return TEE_SUCCESS;
 }
 
@@ -154,17 +260,11 @@ void TA_DestroyEntryPoint(void)
  * TA. In this function you will normally do the global initialization for the
  * TA.
  */
-TEE_Result TA_OpenSessionEntryPoint(uint32_t param_types,
-		TEE_Param __maybe_unused params[4],
-		void **sess_ctx)
+TEE_Result TA_OpenSessionEntryPoint(uint32_t __unused param_types,
+	TEE_Param __unused params[4],
+	void **sess_ctx)
 {
 	struct attack_ta_sess *sess;
-	// uint32_t exp_param_types = TEE_PARAM_TYPES(TEE_PARAM_TYPE_NONE,
-	// 					   TEE_PARAM_TYPE_NONE,
-	// 					   TEE_PARAM_TYPE_NONE,
-	// 					   TEE_PARAM_TYPE_NONE);
-	// if (param_types != exp_param_types)
-	// 	return TEE_ERROR_BAD_PARAMETERS;
 	DMSG("has been called");
 
 	/* Find available key slot */
@@ -178,11 +278,10 @@ TEE_Result TA_OpenSessionEntryPoint(uint32_t param_types,
 		return TEE_ERROR_OUT_OF_MEMORY;
 
 	sess->key_id = key_id;
+	key_storage[sess->key_id].in_use = true;
+	key_storage[sess->key_id].key_handle = TEE_HANDLE_NULL;
 	*sess_ctx = (void *)sess;
 	DMSG("Session %p: newly allocated", *sess_ctx);
-	
-	/* Unused parameters */
-	(void)&params;
 
 	/* If return value != TEE_SUCCESS the session will not be created. */
 	return TEE_SUCCESS;
@@ -196,9 +295,12 @@ void TA_CloseSessionEntryPoint(void *sess_ctx)
 {
 	struct attack_ta_sess *sess;
 
-	/* Free session context */
+	/* Free key & session context */
 	DMSG("Session %p: release session", sess_ctx);
-	sess = (struct aes_cipher *)sess_ctx;
+	sess = (struct attack_ta_sess *)sess_ctx;
+	TEE_FreeTransientObject(key_storage[sess->key_id].key_handle);
+	key_storage[sess->key_id].in_use = false;
+	key_storage[sess->key_id].key_handle = TEE_HANDLE_NULL;
 	TEE_Free(sess);
 }
 
@@ -207,17 +309,20 @@ void TA_CloseSessionEntryPoint(void *sess_ctx)
  * assigned by TA_OpenSessionEntryPoint(). The rest of the paramters
  * comes from normal world.
  */
-TEE_Result TA_InvokeCommandEntryPoint(void __maybe_unused *sess_ctx,
-			uint32_t cmd_id,
-			uint32_t param_types, TEE_Param params[4])
+TEE_Result TA_InvokeCommandEntryPoint(void *sess_ctx,
+	uint32_t cmd_id,
+	uint32_t param_types,
+	TEE_Param params[4])
 {
-	(void)&sess_ctx; /* Unused parameter */
-
 	switch (cmd_id) {
-	case TA_ATTACK_CMD_INC_VALUE:
-		return inc_value(param_types, params);
-	// case TA_ATTACK_CMD_DEC_VALUE:
-	// 	return dec_value(param_types, params);
+	case TA_ATTACK_CMD_CREATE_KEY:
+		return cmd_create_key(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_RECEIVE_KEY:
+		return cmd_receive_key(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_DELETE_KEY:
+		return cmd_delete_key(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_OUTPUT_KEY:
+		return cmd_output_key(sess_ctx, param_types, params);
 	default:
 		return TEE_ERROR_BAD_PARAMETERS;
 	}

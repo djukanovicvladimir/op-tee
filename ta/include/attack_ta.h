@@ -37,12 +37,29 @@
 		{ 0x91, 0xe3, 0x5e, 0x4f, 0x1e, 0x07, 0x7c, 0xf7} }
 
 /* The function IDs implemented in this TA */
-#define TA_ATTACK_CMD_INC_VALUE		0
-#define TA_ATTACK_CMD_DEC_VALUE		1
-// #define TA_ATTACK_CMD_CREATE_KEY		0
-// #define TA_ATTACK_CMD_RECEIVE_KEY		1
-// #define TA_ATTACK_CMD_DELETE_KEY		2
-// #define TA_ATTACK_CMD_OUTPUT_KEY		3
+/*
+ * Create a new random AES key
+ * in	params[0].value.a 		key_size (16, 24, or 32 bytes)
+ */
+#define TA_ATTACK_CMD_CREATE_KEY		0
+
+/*
+ * Receive and store an AES key from normal world
+ * in	params[0].memref		key data
+ */
+#define TA_ATTACK_CMD_RECEIVE_KEY		1
+
+/*
+ * Delete the stored key
+ */
+#define TA_ATTACK_CMD_DELETE_KEY		2
+
+/*
+ * Output the stored key to normal world
+ * out	params[0].memref 		output buffer for key data
+ */
+#define TA_ATTACK_CMD_OUTPUT_KEY		3
+
 // #define TA_ATTACK_CMD_ENCRYPT			4
 // #define TA_ATTACK_CMD_DECRYPT			5
 
