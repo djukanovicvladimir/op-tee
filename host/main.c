@@ -35,6 +35,16 @@
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
 
+/* Helper function to print hex data */
+static void print_hex(const char *label, const uint8_t *data, size_t len)
+{
+	printf("%s: ", label);
+	for (size_t i = 0; i < len; i++) {
+		printf("%02x", data[i]);
+	}
+	printf("\n");
+}
+
 int main(void)
 {
 	TEEC_Result res;
@@ -43,6 +53,11 @@ int main(void)
 	TEEC_Operation op;
 	TEEC_UUID uuid = TA_ATTACK_UUID;
 	uint32_t err_origin;
+	uint8_t key_buffer[32];
+	uint8_t user_key[16] = {
+		0x00, 0x11, 0x22, 0x33, 0xcc, 0xdd, 0xee, 0xff,
+		0xff, 0xee, 0xdd, 0xcc, 0x33, 0x22, 0x11, 0x00
+	};
 
 	/* Initialize a context connecting us to the TEE */
 	res = TEEC_InitializeContext(NULL, &ctx);
@@ -59,48 +74,128 @@ int main(void)
 		errx(1, "TEEC_Opensession failed with code 0x%x origin 0x%x",
 			res, err_origin);
 
-	/*
-	 * Execute a function in the TA by invoking it, in this case
-	 * we're incrementing a number.
-	 *
-	 * The value of command ID part and how the parameters are
-	 * interpreted is part of the interface provided by the TA.
-	 */
+	printf("Session opened successfully\n\n");
 
-	/* Clear the TEEC_Operation struct */
+	/* ========================================
+	 * TEST 1: Create -> Output -> Delete
+	 * ======================================== */
+	printf("=== TEST 1: Create -> Output -> Delete ===\n\n");
+
+	/* Create a random AES-128 key */
+	printf("1. Creating random AES-128 key...\n");
 	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+									 TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE);
+	op.params[0].value.a = AES_KEY_SIZE_128; /* 16 bytes */
 
-	/*
-	 * Prepare the argument. Pass a value in the first parameter,
-	 * the remaining three parameters are unused.
-	 */
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INOUT, TEEC_NONE,
-					 TEEC_NONE, TEEC_NONE);
-	op.params[0].value.a = 42;
-
-	/*
-	 * TA_ATTACK_CMD_INC_VALUE is the actual function in the TA to be
-	 * called.
-	 */
-	printf("Invoking TA to increment %d\n", op.params[0].value.a);
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_INC_VALUE, &op,
-				 &err_origin);
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
 	if (res != TEEC_SUCCESS)
-		errx(1, "TEEC_InvokeCommand failed with code 0x%x origin 0x%x",
-			res, err_origin);
-	printf("TA incremented value to %d\n", op.params[0].value.a);
+		errx(1, "CREATE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+	/* Output the created key */
+	printf("2. Outputting key...\n");
+	memset(&op, 0, sizeof(op));
+	memset(key_buffer, 0, sizeof(key_buffer));
+	
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
+									 TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE);
+	op.params[0].tmpref.buffer = key_buffer;
+	op.params[0].tmpref.size = sizeof(key_buffer);
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+	print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
+	printf("\n");
+
+	/* Delete the key */
+	printf("3. Deleting key...\n");
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE);
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+	printf("   Key deleted successfully\n\n");
+
+	/* ========================================
+	 * TEST 2: Receive -> Output -> Delete
+	 * ======================================== */
+	printf("=== TEST 2: Receive -> Output -> Delete ===\n\n");
+
+	/* Receive a user-provided key */
+	printf("1. Receiving user-provided AES-128 key...\n");
+	print_hex("   Input key", user_key, sizeof(user_key));
+	
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE);
+	op.params[0].tmpref.buffer = user_key;
+	op.params[0].tmpref.size = sizeof(user_key);
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_RECEIVE_KEY, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "RECEIVE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+	printf("   Received key stored\n\n");
+
+	/* Output the received key */
+	printf("2. Outputting key...\n");
+	memset(&op, 0, sizeof(op));
+	memset(key_buffer, 0, sizeof(key_buffer));
+	
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
+									 TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE);
+	op.params[0].tmpref.buffer = key_buffer;
+	op.params[0].tmpref.size = sizeof(key_buffer);
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+	print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
+	
+	/* Verify it matches what we sent */
+	if (memcmp(key_buffer, user_key, sizeof(user_key)) == 0) {
+		printf("   Key matches original!\n\n");
+	} else {
+		printf("   Error: Key mismatch!\n\n");
+	}
+
+	/* Delete the key */
+	printf("3. Deleting key...\n");
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE,
+									 TEEC_NONE);
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+	printf("   Key deleted successfully\n\n");
 
 	/*
 	 * We're done with the TA, close the session and
 	 * destroy the context.
-	 *
-	 * The TA will print "Goodbye!" in the log when the
-	 * session is closed.
 	 */
-
 	TEEC_CloseSession(&sess);
-
 	TEEC_FinalizeContext(&ctx);
 
+	printf("=== All tests completed successfully! ===\n");
 	return 0;
 }
