@@ -35,14 +35,34 @@
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
 
+/* Test definitions */
+#define AES_TEST_BUFFER_SIZE	64
+#define AES_BLOCK_SIZE			16		/* Cannot be changed */
+
 /* Helper function to print hex data */
-static void print_hex(const char *label, const uint8_t *data, size_t len)
+static void print_hex(const char *label, const uint8_t *data, uint32_t len)
 {
 	printf("%s: ", label);
-	for (size_t i = 0; i < len; i++) {
+	for (uint32_t i = 0; i < len; i++) {
 		printf("%02x", data[i]);
 	}
 	printf("\n");
+}
+
+/* Helper function to set IV based on algorithm */
+static void set_iv(TEEC_TempMemoryReference* tmpref, 
+	uint32_t algorithm, uint8_t* iv)
+{
+	switch (algorithm) {
+	case AES_ALGO_ECB:
+		tmpref->buffer = NULL; 			/* ECB: NULL */
+		tmpref->size = 0;				/* ECB: 0 */
+		break;
+	default:
+		tmpref->buffer = iv; 			/* CBC/CTR: iv */
+		tmpref->size = AES_BLOCK_SIZE;	/* CBC/CTR: 16 */
+		break;
+	}
 }
 
 int main(void)
@@ -58,6 +78,15 @@ int main(void)
 		0x00, 0x11, 0x22, 0x33, 0xcc, 0xdd, 0xee, 0xff,
 		0xff, 0xee, 0xdd, 0xcc, 0x33, 0x22, 0x11, 0x00
 	};
+	uint32_t algorithm;
+	uint8_t iv[AES_BLOCK_SIZE];
+	uint8_t plaintext[AES_TEST_BUFFER_SIZE];
+	uint8_t ciphertext[AES_TEST_BUFFER_SIZE];
+	uint8_t decrypted[AES_TEST_BUFFER_SIZE];
+
+	/* Load dummy IV & plaintext values */
+	memset(iv, 0x1c, sizeof(iv));
+	memset(plaintext, 0xde, sizeof(plaintext));
 
 	/* Initialize a context connecting us to the TEE */
 	res = TEEC_InitializeContext(NULL, &ctx);
@@ -113,8 +142,57 @@ int main(void)
 	print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
 	printf("\n");
 
+	/* Use the key to encrypt */
+	printf("3. Encryption (CBC)...\n");
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_OUTPUT);
+	algorithm = AES_ALGO_CBC; /* CBC mode */
+	op.params[0].value.a = algorithm;
+	op.params[1].tmpref.buffer = plaintext;
+	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+	set_iv(&op.params[2].tmpref, algorithm, iv);
+	op.params[3].tmpref.buffer = ciphertext;
+	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "ENCRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+
+	/* Use the key to decrypt */
+	printf("4. Decryption (CBC)...\n");
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_OUTPUT);
+	algorithm = AES_ALGO_CBC; /* CBC mode */
+	op.params[0].value.a = algorithm;
+	op.params[1].tmpref.buffer = ciphertext;
+	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+	set_iv(&op.params[2].tmpref, algorithm, iv);
+	op.params[3].tmpref.buffer = decrypted;
+	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "DECRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+
+	print_hex("   Plaintext", plaintext, sizeof(plaintext));
+	print_hex("   Ciphertext", ciphertext, sizeof(ciphertext));
+	print_hex("   Decrypted", decrypted, sizeof(decrypted));
+
+	/* Verify plaintext matching */
+	if (memcmp(plaintext, decrypted, sizeof(plaintext)) == 0) {
+		printf("   Plaintext matches original!\n\n");
+	} else {
+		printf("   Error: Plaintext mismatch!\n\n");
+	}
+
 	/* Delete the key */
-	printf("3. Deleting key...\n");
+	printf("5. Deleting key...\n");
 	memset(&op, 0, sizeof(op));
 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
 									 TEEC_NONE,
@@ -175,8 +253,57 @@ int main(void)
 		printf("   Error: Key mismatch!\n\n");
 	}
 
+	/* Use the key to encrypt */
+	printf("3. Encryption (CTR)...\n");
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_OUTPUT);
+	algorithm = AES_ALGO_CTR; /* CTR mode */
+	op.params[0].value.a = algorithm;
+	op.params[1].tmpref.buffer = plaintext;
+	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+	set_iv(&op.params[2].tmpref, algorithm, iv);
+	op.params[3].tmpref.buffer = ciphertext;
+	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "ENCRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+
+	/* Use the key to decrypt */
+	printf("4. Decryption (CTR)...\n");
+	memset(&op, 0, sizeof(op));
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_INPUT,
+									 TEEC_MEMREF_TEMP_OUTPUT);
+	algorithm = AES_ALGO_CTR; /* CTR mode */
+	op.params[0].value.a = algorithm;
+	op.params[1].tmpref.buffer = ciphertext;
+	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+	set_iv(&op.params[2].tmpref, algorithm, iv);
+	op.params[3].tmpref.buffer = decrypted;
+	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+
+	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "DECRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+
+	print_hex("   Plaintext", plaintext, sizeof(plaintext));
+	print_hex("   Ciphertext", ciphertext, sizeof(ciphertext));
+	print_hex("   Decrypted", decrypted, sizeof(decrypted));
+
+	/* Verify plaintext matching */
+	if (memcmp(plaintext, decrypted, sizeof(plaintext)) == 0) {
+		printf("   Plaintext matches original!\n\n");
+	} else {
+		printf("   Error: Plaintext mismatch!\n\n");
+	}
+
 	/* Delete the key */
-	printf("3. Deleting key...\n");
+	printf("5. Deleting key...\n");
 	memset(&op, 0, sizeof(op));
 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
 									 TEEC_NONE,

@@ -60,13 +60,33 @@
  */
 #define TA_ATTACK_CMD_OUTPUT_KEY		3
 
-// #define TA_ATTACK_CMD_ENCRYPT			4
-// #define TA_ATTACK_CMD_DECRYPT			5
+/*
+ * Encrypt data using stored key
+ * in	params[0].value.a		algorithm
+ * in	params[1].memref		input plaintext
+ * in	params[2].memref		IV (initialization vector)
+ * out	params[3].memref		output ciphertext
+ */
+#define TA_ATTACK_CMD_ENCRYPT			4
+
+/*
+ * Decrypt data using stored key
+ * in	params[0].value.a		algorithm
+ * in	params[1].memref		input ciphertext
+ * in	params[2].memref		IV (initialization vector)
+ * out	params[3].memref		output plaintext
+ */
+#define TA_ATTACK_CMD_DECRYPT			5
 
 /* AES key sizes */
 #define AES_KEY_SIZE_128				16
 #define AES_KEY_SIZE_192				24
 #define AES_KEY_SIZE_256				32
+
+/* AES algorithms */
+#define AES_ALGO_ECB					0
+#define AES_ALGO_CBC					1
+#define AES_ALGO_CTR					2
 
 /* Maximum number of stored keys */
 #define MAX_STORED_KEYS					8

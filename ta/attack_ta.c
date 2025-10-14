@@ -214,6 +214,150 @@ static TEE_Result cmd_output_key(void *sess_ctx,
 	return TEE_SUCCESS;
 }
 
+/*
+ * Encrypt data using stored key
+ * in	params[0].value.a		algorithm
+ * in	params[1].memref		input plaintext
+ * in	params[2].memref		IV (initialization vector)
+ * out	params[3].memref		output ciphertext
+ */
+static TEE_Result cmd_encrypt(void *sess_ctx,
+	uint32_t param_types,
+	TEE_Param params[4])
+{
+	struct attack_ta_sess *sess;
+	TEE_Result res;
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	TEE_ObjectHandle key_handle;
+	uint32_t key_size;
+	uint32_t algorithm;
+
+	/* Get algorithm */
+	switch (params[0].value.a) {
+	case AES_ALGO_ECB:
+		algorithm = TEE_ALG_AES_ECB_NOPAD;
+		break;
+	case AES_ALGO_CBC:
+		algorithm = TEE_ALG_AES_CBC_NOPAD;
+		break;
+	case AES_ALGO_CTR:
+		algorithm = TEE_ALG_AES_CTR;
+		break;
+	default:
+		return TEE_ERROR_BAD_PARAMETERS;
+	}
+
+	/* Use stored key */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	key_handle = key_storage[sess->key_id].key_handle;
+	key_size = key_storage[sess->key_id].key_size;
+	
+	/* Check that key exists */
+	if (key_storage[sess->key_id].key_handle == TEE_HANDLE_NULL)
+		return TEE_ERROR_NO_DATA;
+
+	/* Allocate operation for AES encryption in CBC mode */
+	res = TEE_AllocateOperation(
+		&op, algorithm, 
+		TEE_MODE_ENCRYPT, key_size * 8
+	);
+	if (res != TEE_SUCCESS)
+		goto cleanup;
+
+	/* Set the key for the operation */
+	res = TEE_SetOperationKey(op, key_handle);
+	if (res != TEE_SUCCESS)
+		goto cleanup;
+
+	/* Initialize cipher operation with IV */
+	TEE_CipherInit(op, params[2].memref.buffer, params[2].memref.size);
+
+	/* Encrypt the data */
+	res = TEE_CipherDoFinal(
+		op, 
+		params[1].memref.buffer, params[1].memref.size,
+		params[3].memref.buffer, &params[3].memref.size
+	);
+
+cleanup:
+	if (op != TEE_HANDLE_NULL)
+		TEE_FreeOperation(op);
+
+	return res;
+}
+
+/*
+ * Decrypt data using stored key
+ * in	params[0].value.a		algorithm
+ * in	params[1].memref		input ciphertext
+ * in	params[2].memref		IV (initialization vector)
+ * out	params[3].memref		output plaintext
+ */
+static TEE_Result cmd_decrypt(void *sess_ctx,
+	uint32_t param_types,
+	TEE_Param params[4])
+{
+	struct attack_ta_sess *sess;
+	TEE_Result res;
+	TEE_OperationHandle op = TEE_HANDLE_NULL;
+	TEE_ObjectHandle key_handle;
+	uint32_t key_size;
+	uint32_t algorithm;
+
+	/* Get algorithm */
+	switch (params[0].value.a) {
+	case AES_ALGO_ECB:
+		algorithm = TEE_ALG_AES_ECB_NOPAD;
+		break;
+	case AES_ALGO_CBC:
+		algorithm = TEE_ALG_AES_CBC_NOPAD;
+		break;
+	case AES_ALGO_CTR:
+		algorithm = TEE_ALG_AES_CTR;
+		break;
+	default:
+		return TEE_ERROR_BAD_PARAMETERS;
+	}
+
+	/* Use stored key */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	key_handle = key_storage[sess->key_id].key_handle;
+	key_size = key_storage[sess->key_id].key_size;
+	
+	/* Check that key exists */
+	if (key_storage[sess->key_id].key_handle == TEE_HANDLE_NULL)
+		return TEE_ERROR_NO_DATA;
+
+	/* Allocate operation for AES decryption in CBC mode */
+	res = TEE_AllocateOperation(
+		&op, algorithm, 
+		TEE_MODE_DECRYPT, key_size * 8
+	);
+	if (res != TEE_SUCCESS)
+		goto cleanup;
+
+	/* Set the key for the operation */
+	res = TEE_SetOperationKey(op, key_handle);
+	if (res != TEE_SUCCESS)
+		goto cleanup;
+
+	/* Initialize cipher operation with IV */
+	TEE_CipherInit(op, params[2].memref.buffer, params[2].memref.size);
+
+	/* Decrypt the data */
+	res = TEE_CipherDoFinal(
+		op, 
+		params[1].memref.buffer, params[1].memref.size,
+		params[3].memref.buffer, &params[3].memref.size
+	);
+
+cleanup:
+	if (op != TEE_HANDLE_NULL)
+		TEE_FreeOperation(op);
+
+	return res;
+}
+
 /* ============================================================
  * Trusted Application interface
  * ============================================================
@@ -323,6 +467,10 @@ TEE_Result TA_InvokeCommandEntryPoint(void *sess_ctx,
 		return cmd_delete_key(sess_ctx, param_types, params);
 	case TA_ATTACK_CMD_OUTPUT_KEY:
 		return cmd_output_key(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_ENCRYPT:
+		return cmd_encrypt(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_DECRYPT:
+		return cmd_decrypt(sess_ctx, param_types, params);
 	default:
 		return TEE_ERROR_BAD_PARAMETERS;
 	}
