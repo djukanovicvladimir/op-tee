@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.10) # TODO: delete this line
+
 project (optee_example_attack C)
 
 set (SRC host/main.c)

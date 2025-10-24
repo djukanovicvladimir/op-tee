@@ -31,9 +31,11 @@
 
 /* OP-TEE TEE client API (built by optee_client) */
 #include <tee_client_api.h>
+#include "../../../optee_client/libteec/include/tee_client_api.h" // TODO: delete this line
 
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
+#include <stdint.h> // TODO: delete this line
 
 /* Test definitions */
 #define AES_TEST_BUFFER_SIZE	64
