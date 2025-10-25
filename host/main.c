@@ -34,6 +34,7 @@
 
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
+#include "attacks/race_attack.h"
 
 /* Test definitions */
 #define AES_TEST_BUFFER_SIZE	64
@@ -315,6 +316,11 @@ int main(void)
 		errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
 
 	printf("   Key deleted successfully\n\n");
+
+	/* ============================================
+	 * ATTACK TEST: Race condition on vulnerable copy
+	 * ============================================ */
+	run_race_condition_attack(&ctx, &sess);
 
 	/*
 	 * We're done with the TA, close the session and

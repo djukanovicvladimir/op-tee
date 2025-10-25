@@ -1,0 +1,79 @@
+# ===========================
+# Build Artifacts
+# ===========================
+
+# CMake build files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile.cmake
+*.cmake
+!CMakeLists.txt
+
+# Object files
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+
+# Executables
+optee_example_attack
+host/optee_example_attack
+
+# TA build output
+ta/out/
+ta/*.ta
+ta/*.elf
+ta/*.bin
+ta/*.dmp
+ta/*.lds
+ta/*.strip
+
+# ===========================
+# IDE & Editor Files
+# ===========================
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# ===========================
+# Runtime/Testing
+# ===========================
+
+# QEMU runtime files
+qemu/
+*.qcow2
+*.img
+
+# ===========================
+# Node.js (if accidentally added)
+# ===========================
+
+node_modules/
+package-lock.json
+package.json
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ===========================
+# Other
+# ===========================
+
+# Core dumps
+core
+core.*
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# Generated documentation
+html/
+latex/

@@ -29,6 +29,7 @@
 #include <tee_internal_api_extensions.h>
 
 #include <attack_ta.h>
+#include "vulnerabilities/race_vulnerable_ops.h"
 
 /* Key storage structure */
 typedef struct {
@@ -471,6 +472,8 @@ TEE_Result TA_InvokeCommandEntryPoint(void *sess_ctx,
 		return cmd_encrypt(sess_ctx, param_types, params);
 	case TA_ATTACK_CMD_DECRYPT:
 		return cmd_decrypt(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_VULNERABLE_COPY:
+		return vulnerable_secure_copy(params);
 	default:
 		return TEE_ERROR_BAD_PARAMETERS;
 	}
