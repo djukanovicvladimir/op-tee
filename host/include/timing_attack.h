@@ -51,7 +51,7 @@ void main_timing_attack(void)
 	// Intro: setup context, session and make unknown key
 	// ==========================================================	
 
-	printf("===  Timing attack ===\n"); 
+	printf("\n===  Timing attack ===\n\n"); 
 	printf("The goal of the attack is to guess an auto-generated\n");
 	printf("AES key of size 128, 192 or 256, using timing analysis\n");
 	printf("and exception checking.\n\n");
@@ -87,6 +87,8 @@ void main_timing_attack(void)
 	// Attack: find key without previous information
 	// ==========================================================	
 	printf("2. Find key progressively\n");
+
+	// Find key size
 	printf("\ta. Try to find size of key by checking errors...\n");
 	memset(&key_buffer, 0, sizeof(key_buffer));
 	uint32_t possible_sizes[] = {
@@ -107,7 +109,7 @@ void main_timing_attack(void)
 	
 		if (res == TEEC_SUCCESS) correct_size = possible_sizes[i];
 	}
-	printf("\t-> Key size: %u bytes\n", correct_size);
+	printf("\t\tKey size: %u bytes\n", correct_size);
 	
 	/*
 	* We're done with the TA, close the session and
@@ -115,7 +117,7 @@ void main_timing_attack(void)
 	*/
 	TEEC_CloseSession(&sess);
 	TEEC_FinalizeContext(&ctx);
-	printf("=== Timing attack completed successfully! ===\n\n");
+	printf("\n=== Timing attack completed successfully! ===\n\n");
 }
 
 #endif /* TA_ATTACK_TIMING_ATTACK_H */
