@@ -399,8 +399,21 @@ static TEE_Result cmd_verify_key(void *sess_ctx,
 		return res;
 	}
 
-	TEE_Free(buffer);
+	/* Loop through and compare with artificial delay */
+	for (uint32_t i = 0; i < key_size; i++) {
+		TEE_Wait(6);
+		if (
+			*((uint8_t*)params[0].memref.buffer + i) != 
+			*(buffer + i)
+		) {
+			TEE_Free(buffer);
+			return TEE_SUCCESS;
+		}
+	}
 
+	/* Key correctly verified */
+	params[1].value.a = 1;
+	TEE_Free(buffer);
 	DMSG("ID %u: Key verified", sess->key_id);
 	return TEE_SUCCESS;
 }
