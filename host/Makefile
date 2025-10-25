@@ -7,6 +7,7 @@ OBJDUMP ?= $(CROSS_COMPILE)objdump
 READELF ?= $(CROSS_COMPILE)readelf
 
 OBJS = main.o
+DEPS = ./include/timing_attack.h
 
 CFLAGS += -Wall -I../ta/include -I$(TEEC_EXPORT)/include -I./include
 #Add/link other required libraries here
@@ -24,5 +25,5 @@ $(BINARY): $(OBJS)
 clean:
 	rm -f $(OBJS) $(BINARY)
 
-%.o: %.c
+%.o: %.c $(DEPS)
 	$(CC) $(CFLAGS) -c $< -o $@
