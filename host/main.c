@@ -37,7 +37,9 @@
 #include <attack_ta.h>
 #include <stdint.h> // TODO: delete this line
 
-/* Test definitions */
+/* Local headers & definitions */
+#include "include/timing_attack.h"
+
 #define AES_TEST_BUFFER_SIZE	64
 #define AES_BLOCK_SIZE			16		/* Cannot be changed */
 
@@ -67,264 +69,280 @@ static void set_iv(TEEC_TempMemoryReference* tmpref,
 	}
 }
 
-int main(void)
+// Program can be called with "t", "a" or "ta"
+// t = tests
+// a = attacks
+int main(int argc, char *argv[])
 {
-	TEEC_Result res;
-	TEEC_Context ctx;
-	TEEC_Session sess;
-	TEEC_Operation op;
-	TEEC_UUID uuid = TA_ATTACK_UUID;
-	uint32_t err_origin;
-	uint8_t key_buffer[32];
-	uint8_t user_key[16] = {
-		0x00, 0x11, 0x22, 0x33, 0xcc, 0xdd, 0xee, 0xff,
-		0xff, 0xee, 0xdd, 0xcc, 0x33, 0x22, 0x11, 0x00
-	};
-	uint32_t algorithm;
-	uint8_t iv[AES_BLOCK_SIZE];
-	uint8_t plaintext[AES_TEST_BUFFER_SIZE];
-	uint8_t ciphertext[AES_TEST_BUFFER_SIZE];
-	uint8_t decrypted[AES_TEST_BUFFER_SIZE];
+	// Check if we will run the tests / attacks
+	if (argc > 1) {
+		// Check if tests enabled
+		if (strcmp(argv[1], "t") == 0 || strcmp(argv[1], "ta") == 0) {
+			// Main TEE variables
+			TEEC_Result res;
+			TEEC_Context ctx;
+			TEEC_Session sess;
+			TEEC_Operation op;
+			TEEC_UUID uuid = TA_ATTACK_UUID;
+			uint32_t err_origin;
+			uint8_t key_buffer[32];
+			uint8_t user_key[16] = {
+				0x00, 0x11, 0x22, 0x33, 0xcc, 0xdd, 0xee, 0xff,
+				0xff, 0xee, 0xdd, 0xcc, 0x33, 0x22, 0x11, 0x00
+			};
+			uint32_t algorithm;
+			uint8_t iv[AES_BLOCK_SIZE];
+			uint8_t plaintext[AES_TEST_BUFFER_SIZE];
+			uint8_t ciphertext[AES_TEST_BUFFER_SIZE];
+			uint8_t decrypted[AES_TEST_BUFFER_SIZE];
 
-	/* Load dummy IV & plaintext values */
-	memset(iv, 0x1c, sizeof(iv));
-	memset(plaintext, 0xde, sizeof(plaintext));
+			/* Load dummy IV & plaintext values */
+			memset(iv, 0x1c, sizeof(iv));
+			memset(plaintext, 0xde, sizeof(plaintext));
 
-	/* Initialize a context connecting us to the TEE */
-	res = TEEC_InitializeContext(NULL, &ctx);
-	if (res != TEEC_SUCCESS)
-		errx(1, "TEEC_InitializeContext failed with code 0x%x", res);
+			/* Initialize a context connecting us to the TEE */
+			res = TEEC_InitializeContext(NULL, &ctx);
+			if (res != TEEC_SUCCESS)
+				errx(1, "TEEC_InitializeContext failed with code 0x%x", res);
 
-	/*
-	 * Open a session to the "attack" TA, the TA will print "attack"
-	 * in the log when the session is created.
-	 */
-	res = TEEC_OpenSession(&ctx, &sess, &uuid,
-			       TEEC_LOGIN_PUBLIC, NULL, NULL, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "TEEC_Opensession failed with code 0x%x origin 0x%x",
-			res, err_origin);
+			/*
+			* Open a session to the "attack" TA, the TA will print "attack"
+			* in the log when the session is created.
+			*/
+			res = TEEC_OpenSession(&ctx, &sess, &uuid,
+						TEEC_LOGIN_PUBLIC, NULL, NULL, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "TEEC_Opensession failed with code 0x%x origin 0x%x",
+					res, err_origin);
 
-	printf("Session opened successfully\n\n");
+			printf("Session opened successfully\n\n");
 
-	/* ========================================
-	 * TEST 1: Create -> Output -> Delete
-	 * ======================================== */
-	printf("=== TEST 1: Create -> Output -> Delete ===\n\n");
+			/* ========================================
+			* TEST 1: Create -> Output -> Delete
+			* ======================================== */
+			printf("=== TEST 1: Create -> Output -> Delete ===\n\n");
 
-	/* Create a random AES-128 key */
-	printf("1. Creating random AES-128 key...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-									 TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE);
-	op.params[0].value.a = AES_KEY_SIZE_128; /* 16 bytes */
+			/* Create a random AES-128 key */
+			printf("1. Creating random AES-128 key...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+											TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE);
+			op.params[0].value.a = AES_KEY_SIZE_128; /* 16 bytes */
 
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "CREATE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "CREATE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
 
-	/* Output the created key */
-	printf("2. Outputting key...\n");
-	memset(&op, 0, sizeof(op));
-	memset(key_buffer, 0, sizeof(key_buffer));
-	
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
-									 TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE);
-	op.params[0].tmpref.buffer = key_buffer;
-	op.params[0].tmpref.size = sizeof(key_buffer);
+			/* Output the created key */
+			printf("2. Outputting key...\n");
+			memset(&op, 0, sizeof(op));
+			memset(key_buffer, 0, sizeof(key_buffer));
+			
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
+											TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE);
+			op.params[0].tmpref.buffer = key_buffer;
+			op.params[0].tmpref.size = sizeof(key_buffer);
 
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
 
-	print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
-	printf("\n");
+			print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
+			printf("\n");
 
-	/* Use the key to encrypt */
-	printf("3. Encryption (CBC)...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_OUTPUT);
-	algorithm = AES_ALGO_CBC; /* CBC mode */
-	op.params[0].value.a = algorithm;
-	op.params[1].tmpref.buffer = plaintext;
-	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
-	set_iv(&op.params[2].tmpref, algorithm, iv);
-	op.params[3].tmpref.buffer = ciphertext;
-	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+			/* Use the key to encrypt */
+			printf("3. Encryption (CBC)...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_OUTPUT);
+			algorithm = AES_ALGO_CBC; /* CBC mode */
+			op.params[0].value.a = algorithm;
+			op.params[1].tmpref.buffer = plaintext;
+			op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+			set_iv(&op.params[2].tmpref, algorithm, iv);
+			op.params[3].tmpref.buffer = ciphertext;
+			op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
 
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "ENCRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "ENCRYPT failed with code 0x%x origin 0x%x", res, err_origin);
 
-	/* Use the key to decrypt */
-	printf("4. Decryption (CBC)...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_OUTPUT);
-	algorithm = AES_ALGO_CBC; /* CBC mode */
-	op.params[0].value.a = algorithm;
-	op.params[1].tmpref.buffer = ciphertext;
-	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
-	set_iv(&op.params[2].tmpref, algorithm, iv);
-	op.params[3].tmpref.buffer = decrypted;
-	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+			/* Use the key to decrypt */
+			printf("4. Decryption (CBC)...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_OUTPUT);
+			algorithm = AES_ALGO_CBC; /* CBC mode */
+			op.params[0].value.a = algorithm;
+			op.params[1].tmpref.buffer = ciphertext;
+			op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+			set_iv(&op.params[2].tmpref, algorithm, iv);
+			op.params[3].tmpref.buffer = decrypted;
+			op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
 
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "DECRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "DECRYPT failed with code 0x%x origin 0x%x", res, err_origin);
 
-	print_hex("   Plaintext", plaintext, sizeof(plaintext));
-	print_hex("   Ciphertext", ciphertext, sizeof(ciphertext));
-	print_hex("   Decrypted", decrypted, sizeof(decrypted));
+			print_hex("   Plaintext", plaintext, sizeof(plaintext));
+			print_hex("   Ciphertext", ciphertext, sizeof(ciphertext));
+			print_hex("   Decrypted", decrypted, sizeof(decrypted));
 
-	/* Verify plaintext matching */
-	if (memcmp(plaintext, decrypted, sizeof(plaintext)) == 0) {
-		printf("   Plaintext matches original!\n\n");
-	} else {
-		printf("   Error: Plaintext mismatch!\n\n");
+			/* Verify plaintext matching */
+			if (memcmp(plaintext, decrypted, sizeof(plaintext)) == 0) {
+				printf("   Plaintext matches original!\n\n");
+			} else {
+				printf("   Error: Plaintext mismatch!\n\n");
+			}
+
+			/* Delete the key */
+			printf("5. Deleting key...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE);
+
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+			printf("   Key deleted successfully\n\n");
+
+			/* ========================================
+			* TEST 2: Receive -> Output -> Delete
+			* ======================================== */
+			printf("=== TEST 2: Receive -> Output -> Delete ===\n\n");
+
+			/* Receive a user-provided key */
+			printf("1. Receiving user-provided AES-128 key...\n");
+			print_hex("   Input key", user_key, sizeof(user_key));
+			
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,
+											TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE);
+			op.params[0].tmpref.buffer = user_key;
+			op.params[0].tmpref.size = sizeof(user_key);
+
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_RECEIVE_KEY, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "RECEIVE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+			printf("   Received key stored\n\n");
+
+			/* Output the received key */
+			printf("2. Outputting key...\n");
+			memset(&op, 0, sizeof(op));
+			memset(key_buffer, 0, sizeof(key_buffer));
+			
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
+											TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE);
+			op.params[0].tmpref.buffer = key_buffer;
+			op.params[0].tmpref.size = sizeof(key_buffer);
+
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+			print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
+			
+			/* Verify it matches what we sent */
+			if (memcmp(key_buffer, user_key, sizeof(user_key)) == 0) {
+				printf("   Key matches original!\n\n");
+			} else {
+				printf("   Error: Key mismatch!\n\n");
+			}
+
+			/* Use the key to encrypt */
+			printf("3. Encryption (CTR)...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_OUTPUT);
+			algorithm = AES_ALGO_CTR; /* CTR mode */
+			op.params[0].value.a = algorithm;
+			op.params[1].tmpref.buffer = plaintext;
+			op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+			set_iv(&op.params[2].tmpref, algorithm, iv);
+			op.params[3].tmpref.buffer = ciphertext;
+			op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "ENCRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+
+			/* Use the key to decrypt */
+			printf("4. Decryption (CTR)...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_INPUT,
+											TEEC_MEMREF_TEMP_OUTPUT);
+			algorithm = AES_ALGO_CTR; /* CTR mode */
+			op.params[0].value.a = algorithm;
+			op.params[1].tmpref.buffer = ciphertext;
+			op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+			set_iv(&op.params[2].tmpref, algorithm, iv);
+			op.params[3].tmpref.buffer = decrypted;
+			op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
+
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "DECRYPT failed with code 0x%x origin 0x%x", res, err_origin);
+
+			print_hex("   Plaintext", plaintext, sizeof(plaintext));
+			print_hex("   Ciphertext", ciphertext, sizeof(ciphertext));
+			print_hex("   Decrypted", decrypted, sizeof(decrypted));
+
+			/* Verify plaintext matching */
+			if (memcmp(plaintext, decrypted, sizeof(plaintext)) == 0) {
+				printf("   Plaintext matches original!\n\n");
+			} else {
+				printf("   Error: Plaintext mismatch!\n\n");
+			}
+
+			/* Delete the key */
+			printf("5. Deleting key...\n");
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE,
+											TEEC_NONE);
+
+			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
+			if (res != TEEC_SUCCESS)
+				errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+
+			printf("   Key deleted successfully\n\n");
+
+			/*
+			* We're done with the TA, close the session and
+			* destroy the context.
+			*/
+			TEEC_CloseSession(&sess);
+			TEEC_FinalizeContext(&ctx);
+
+			printf("=== All tests completed successfully! ===\n");
+		}
+		
+		// Check if attack enabled
+		if (strcmp(argv[1], "a") == 0 || strcmp(argv[1], "ta") == 0) {
+			main_timing_attack();
+		}
 	}
 
-	/* Delete the key */
-	printf("5. Deleting key...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE);
-
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
-
-	printf("   Key deleted successfully\n\n");
-
-	/* ========================================
-	 * TEST 2: Receive -> Output -> Delete
-	 * ======================================== */
-	printf("=== TEST 2: Receive -> Output -> Delete ===\n\n");
-
-	/* Receive a user-provided key */
-	printf("1. Receiving user-provided AES-128 key...\n");
-	print_hex("   Input key", user_key, sizeof(user_key));
-	
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE);
-	op.params[0].tmpref.buffer = user_key;
-	op.params[0].tmpref.size = sizeof(user_key);
-
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_RECEIVE_KEY, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "RECEIVE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
-
-	printf("   Received key stored\n\n");
-
-	/* Output the received key */
-	printf("2. Outputting key...\n");
-	memset(&op, 0, sizeof(op));
-	memset(key_buffer, 0, sizeof(key_buffer));
-	
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
-									 TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE);
-	op.params[0].tmpref.buffer = key_buffer;
-	op.params[0].tmpref.size = sizeof(key_buffer);
-
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
-
-	print_hex("   Key data", key_buffer, op.params[0].tmpref.size);
-	
-	/* Verify it matches what we sent */
-	if (memcmp(key_buffer, user_key, sizeof(user_key)) == 0) {
-		printf("   Key matches original!\n\n");
-	} else {
-		printf("   Error: Key mismatch!\n\n");
-	}
-
-	/* Use the key to encrypt */
-	printf("3. Encryption (CTR)...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_OUTPUT);
-	algorithm = AES_ALGO_CTR; /* CTR mode */
-	op.params[0].value.a = algorithm;
-	op.params[1].tmpref.buffer = plaintext;
-	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
-	set_iv(&op.params[2].tmpref, algorithm, iv);
-	op.params[3].tmpref.buffer = ciphertext;
-	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
-
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "ENCRYPT failed with code 0x%x origin 0x%x", res, err_origin);
-
-	/* Use the key to decrypt */
-	printf("4. Decryption (CTR)...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_INPUT,
-									 TEEC_MEMREF_TEMP_OUTPUT);
-	algorithm = AES_ALGO_CTR; /* CTR mode */
-	op.params[0].value.a = algorithm;
-	op.params[1].tmpref.buffer = ciphertext;
-	op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
-	set_iv(&op.params[2].tmpref, algorithm, iv);
-	op.params[3].tmpref.buffer = decrypted;
-	op.params[3].tmpref.size = AES_TEST_BUFFER_SIZE;
-
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "DECRYPT failed with code 0x%x origin 0x%x", res, err_origin);
-
-	print_hex("   Plaintext", plaintext, sizeof(plaintext));
-	print_hex("   Ciphertext", ciphertext, sizeof(ciphertext));
-	print_hex("   Decrypted", decrypted, sizeof(decrypted));
-
-	/* Verify plaintext matching */
-	if (memcmp(plaintext, decrypted, sizeof(plaintext)) == 0) {
-		printf("   Plaintext matches original!\n\n");
-	} else {
-		printf("   Error: Plaintext mismatch!\n\n");
-	}
-
-	/* Delete the key */
-	printf("5. Deleting key...\n");
-	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE,
-									 TEEC_NONE);
-
-	res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
-
-	printf("   Key deleted successfully\n\n");
-
-	/*
-	 * We're done with the TA, close the session and
-	 * destroy the context.
-	 */
-	TEEC_CloseSession(&sess);
-	TEEC_FinalizeContext(&ctx);
-
-	printf("=== All tests completed successfully! ===\n");
 	return 0;
 }

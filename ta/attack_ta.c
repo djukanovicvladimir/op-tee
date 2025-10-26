@@ -358,6 +358,66 @@ cleanup:
 	return res;
 }
 
+/*
+ * Verify an AES key from normal world
+ * in	params[0].memref		key data
+ * out	params[1].value.a		comparison result
+ */
+static TEE_Result cmd_verify_key(void *sess_ctx,
+	uint32_t param_types,
+	TEE_Param params[4])
+{
+	struct attack_ta_sess *sess;
+	TEE_Result res;
+	TEE_ObjectHandle key_handle;
+	uint32_t key_size;
+
+	/* Use stored key */
+	sess = (struct attack_ta_sess *)sess_ctx;
+	key_handle = key_storage[sess->key_id].key_handle;
+	key_size = key_storage[sess->key_id].key_size;
+	
+	/* Check that key exists */
+	if (key_handle == TEE_HANDLE_NULL)
+		return TEE_ERROR_NO_DATA;
+
+	/* Validate key size */
+	params[1].value.a = 0;
+	if (params[0].memref.size != key_size) {
+		return TEE_ERROR_BAD_PARAMETERS;
+	}
+
+	/* Get key material */
+	uint8_t *buffer = TEE_Malloc(key_size, 0);
+
+	res = TEE_GetObjectBufferAttribute(
+		key_handle, TEE_ATTR_SECRET_VALUE,
+		buffer, &key_size
+	);
+	if (res != TEE_SUCCESS) {
+		TEE_Free(buffer);
+		return res;
+	}
+
+	/* Loop through and compare with artificial delay */
+	for (uint32_t i = 0; i < key_size; i++) {
+		TEE_Wait(6);
+		if (
+			*((uint8_t*)params[0].memref.buffer + i) != 
+			*(buffer + i)
+		) {
+			TEE_Free(buffer);
+			return TEE_SUCCESS;
+		}
+	}
+
+	/* Key correctly verified */
+	params[1].value.a = 1;
+	TEE_Free(buffer);
+	DMSG("ID %u: Key verified", sess->key_id);
+	return TEE_SUCCESS;
+}
+
 /* ============================================================
  * Trusted Application interface
  * ============================================================
@@ -471,6 +531,8 @@ TEE_Result TA_InvokeCommandEntryPoint(void *sess_ctx,
 		return cmd_encrypt(sess_ctx, param_types, params);
 	case TA_ATTACK_CMD_DECRYPT:
 		return cmd_decrypt(sess_ctx, param_types, params);
+	case TA_ATTACK_CMD_VERIFY_KEY:
+		return cmd_verify_key(sess_ctx, param_types, params);
 	default:
 		return TEE_ERROR_BAD_PARAMETERS;
 	}
