@@ -326,14 +326,125 @@ int main(int argc, char *argv[])
 
 			printf("   Key deleted successfully\n\n");
 
-			/*
-			* We're done with the TA, close the session and
-			* destroy the context.
-			*/
-			TEEC_CloseSession(&sess);
-			TEEC_FinalizeContext(&ctx);
+			/* ========================================
+			* TEST 3: Buffer Overflow Tests  
+			* ======================================== */
+			printf("=== TEST 3: Buffer Overflow Tests ===\n\n");
 
-			printf("=== All tests completed successfully! ===\n");
+			/* Test 1: Oversized key injection */
+			printf("1. Testing oversized key input...\n");
+			char *big_buf = malloc(4096); // 4KB buffer
+			if (!big_buf) {
+				errx(1, "Failed to allocate test buffer");
+			}
+			memset(big_buf, 'A', 4096);
+
+			memset(&op, 0, sizeof(op));
+			op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_NONE,
+                                           TEEC_NONE,
+                                           TEEC_NONE);
+            op.params[0].tmpref.buffer = big_buf;
+            op.params[0].tmpref.size = 4096;
+
+            res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_RECEIVE_KEY, &op, &err_origin);
+            printf("   Oversized key test result: 0x%x (origin 0x%x)\n", res, err_origin);
+            
+            /* Test 2: Oversized plaintext for encryption */
+            printf("2. Testing oversized plaintext input...\n");
+            memset(&op, 0, sizeof(op));
+            op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                           TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_MEMREF_TEMP_OUTPUT);
+            algorithm = AES_ALGO_CBC;
+            op.params[0].value.a = algorithm;
+            op.params[1].tmpref.buffer = big_buf;
+            op.params[1].tmpref.size = 4096;
+            set_iv(&op.params[2].tmpref, algorithm, iv);
+            op.params[3].tmpref.buffer = big_buf; // Reuse buffer for output
+            op.params[3].tmpref.size = 4096;
+
+            res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+            printf("   Oversized encrypt test result: 0x%x (origin 0x%x)\n", res, err_origin);
+
+            /* Test 3: Zero-size buffer test */
+            printf("3. Testing zero-size buffer...\n");
+            memset(&op, 0, sizeof(op));
+            op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                           TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_MEMREF_TEMP_OUTPUT);
+            algorithm = AES_ALGO_CBC;
+            op.params[0].value.a = algorithm;
+            op.params[1].tmpref.buffer = big_buf;
+            op.params[1].tmpref.size = 0; // Zero size
+            set_iv(&op.params[2].tmpref, algorithm, iv);
+            op.params[3].tmpref.buffer = big_buf;
+            op.params[3].tmpref.size = 4096;
+
+            res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+            printf("   Zero-size buffer test result: 0x%x (origin 0x%x)\n", res, err_origin);
+
+            free(big_buf);
+            printf("\n");
+
+			/* ========================================
+            * TEST 4: Buffer Truncation Tests  
+            * ======================================== */
+            printf("=== TEST 4: Buffer Truncation Tests ===\n\n");
+
+            /* Test 1: Under-sized output buffer for key */
+            printf("1. Testing under-sized buffer for key output...\n");
+            char small_buf[16];
+            memset(&op, 0, sizeof(op));
+            op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
+                                           TEEC_NONE,
+                                           TEEC_NONE,
+                                           TEEC_NONE);
+            op.params[0].tmpref.buffer = small_buf;
+            op.params[0].tmpref.size = sizeof(small_buf);
+
+            /* Try to output 256-bit key into 128-bit buffer */
+            res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
+            if (res == TEEC_ERROR_SHORT_BUFFER) {
+                printf("   TA correctly reported short buffer (origin 0x%x)\n", err_origin);
+            } else {
+                printf("   Unexpected result for short buffer test: 0x%x\n", res);
+            }
+
+            /* Test 2: Under-sized output buffer for encryption */
+            printf("\n2. Testing under-sized buffer for encryption...\n");
+            memset(&op, 0, sizeof(op));
+            op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                           TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_MEMREF_TEMP_INPUT,
+                                           TEEC_MEMREF_TEMP_OUTPUT);
+            algorithm = AES_ALGO_CBC;
+            op.params[0].value.a = algorithm;
+            op.params[1].tmpref.buffer = plaintext;
+            op.params[1].tmpref.size = AES_TEST_BUFFER_SIZE;
+            set_iv(&op.params[2].tmpref, algorithm, iv);
+            op.params[3].tmpref.buffer = small_buf;
+            op.params[3].tmpref.size = sizeof(small_buf); // Too small for output
+
+            res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+            if (res == TEEC_ERROR_SHORT_BUFFER) {
+                printf("   TA correctly reported short buffer (origin 0x%x)\n", err_origin);
+            } else {
+                printf("   Unexpected result for short buffer test: 0x%x\n", res);
+            }
+
+            printf("\n");
+
+            /*
+            * We're done with the TA, close the session and
+            * destroy the context.
+            */
+            TEEC_CloseSession(&sess);
+            TEEC_FinalizeContext(&ctx);
+
+            printf("=== All tests completed successfully! ===\n");
 		}
 		
 		// Check if attack enabled
