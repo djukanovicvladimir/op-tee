@@ -437,6 +437,105 @@ int main(int argc, char *argv[])
 
             printf("\n");
 
+            /* ========================================
+            * TEST 5: Fuzzing with Random Inputs
+            * ======================================== */
+            printf("=== TEST 5: Fuzzing with Random Inputs ===\n\n");
+
+            /* Initialize random seed */
+            srand(time(NULL));
+
+            /* Allocate fuzzing buffers */
+            uint8_t *fuzz_buf = malloc(8192);  // 8KB for fuzzing
+            uint8_t *result_buf = malloc(8192);
+            if (!fuzz_buf || !result_buf) {
+                errx(1, "Failed to allocate fuzzing buffers");
+            }
+
+            /* Test cases with random sizes and content */
+            const int NUM_FUZZ_ITERATIONS = 100;
+            printf("Running %d fuzz iterations...\n\n", NUM_FUZZ_ITERATIONS);
+
+            for (int i = 0; i < NUM_FUZZ_ITERATIONS; i++) {
+                /* Generate random size between 0 and 8KB */
+                size_t fuzz_size = rand() % 8192;
+                
+                /* Fill buffer with random data */
+                for (size_t j = 0; j < fuzz_size; j++) {
+                    fuzz_buf[j] = rand() & 0xFF;
+                }
+
+                /* Pick random algorithm */
+                uint32_t fuzz_algo = rand() % 4;  // Random algo 0-3
+                
+                /* Randomly corrupt IV */
+                uint8_t fuzz_iv[32];  // Oversized for testing
+                for (int j = 0; j < sizeof(fuzz_iv); j++) {
+                    fuzz_iv[j] = rand() & 0xFF;
+                }
+
+                /* Test 1: Fuzzing key input */
+                memset(&op, 0, sizeof(op));
+                op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,
+                                               TEEC_NONE,
+                                               TEEC_NONE,
+                                               TEEC_NONE);
+                op.params[0].tmpref.buffer = fuzz_buf;
+                op.params[0].tmpref.size = fuzz_size;
+
+                res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_RECEIVE_KEY, &op, &err_origin);
+                if (res != TEEC_ERROR_BAD_PARAMETERS) {
+                    printf("Fuzz #%d: Unexpected key result with size %zu: 0x%x\n", 
+                           i, fuzz_size, res);
+                }
+
+                /* Test 2: Fuzzing encryption */
+                memset(&op, 0, sizeof(op));
+                op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                               TEEC_MEMREF_TEMP_INPUT,
+                                               TEEC_MEMREF_TEMP_INPUT,
+                                               TEEC_MEMREF_TEMP_OUTPUT);
+                op.params[0].value.a = fuzz_algo;
+                op.params[1].tmpref.buffer = fuzz_buf;
+                op.params[1].tmpref.size = fuzz_size;
+                op.params[2].tmpref.buffer = fuzz_iv;
+                op.params[2].tmpref.size = rand() % 32;  // Random IV size
+                op.params[3].tmpref.buffer = result_buf;
+                op.params[3].tmpref.size = fuzz_size;
+
+                res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+                if (res != TEEC_ERROR_BAD_PARAMETERS && 
+                    res != TEEC_ERROR_SHORT_BUFFER) {
+                    printf("Fuzz #%d: Unexpected encrypt result: 0x%x\n", i, res);
+                    printf("  Algorithm: 0x%x\n", fuzz_algo);
+                    printf("  Input size: %zu\n", fuzz_size);
+                    printf("  IV size: %zu\n", op.params[2].tmpref.size);
+                }
+
+                /* Test 3: Fuzzing decryption with same random data */
+                memset(&op, 0, sizeof(op));
+                op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                               TEEC_MEMREF_TEMP_INPUT,
+                                               TEEC_MEMREF_TEMP_INPUT,
+                                               TEEC_MEMREF_TEMP_OUTPUT);
+                op.params[0].value.a = fuzz_algo;
+                op.params[1].tmpref.buffer = fuzz_buf;
+                op.params[1].tmpref.size = fuzz_size;
+                op.params[2].tmpref.buffer = fuzz_iv;
+                op.params[2].tmpref.size = rand() % 32;
+                op.params[3].tmpref.buffer = result_buf;
+                op.params[3].tmpref.size = fuzz_size;
+
+                res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DECRYPT, &op, &err_origin);
+                if (res != TEEC_ERROR_BAD_PARAMETERS && 
+                    res != TEEC_ERROR_SHORT_BUFFER) {
+                    printf("Fuzz #%d: Unexpected decrypt result: 0x%x\n", i, res);
+                }
+            }
+
+            free(fuzz_buf);
+            free(result_buf);
+
             /*
             * We're done with the TA, close the session and
             * destroy the context.
