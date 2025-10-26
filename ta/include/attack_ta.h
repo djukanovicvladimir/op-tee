@@ -78,6 +78,13 @@
  */
 #define TA_ATTACK_CMD_DECRYPT			5
 
+/*
+ * Verify key with stored key
+ * in	params[0].memref		key data
+ * out	params[1].value.a		comparison result (0 = false, 1 = true)
+ */
+#define TA_ATTACK_CMD_VERIFY_KEY		6
+
 /* AES key sizes */
 #define AES_KEY_SIZE_128				16
 #define AES_KEY_SIZE_192				24
