@@ -133,9 +133,9 @@ void run_race_condition_attack(TEEC_Context *ctx, TEEC_Session *sess)
 		// to be able to race the condition on shared memory
 
 		// Set parameters using the shared memory
-		op.params[0].memref.parent // Which shared memory to use
-		op.params[0].memref.offset // Start position in that memory
-		op.params[0].memref.size // How many bytes to use
+		op.params[0].memref.parent = &shm_size; // Which shared memory to use
+		op.params[0].memref.offset = 0; // Start position in that memory
+		op.params[0].memref.size = shm_size.size; // How many bytes to use
 
 		op.params[1].memref.parent = &shm_data;
 		op.params[1].memref.offset = 0;
