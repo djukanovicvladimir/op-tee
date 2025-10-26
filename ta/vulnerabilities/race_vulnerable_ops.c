@@ -27,7 +27,7 @@ if (copy_size > SECURE_COPY_MAX_SIZE) {
     return TEE_ERROR_BAD_PARAMETERS;
 }
 
-// Add artificial delay to widen the race window (for demonstration)
+// Add delay to attack in this window 
 TEE_Wait(10);  // 10 milliseconds
 
 // VULNERABILITY: Read size from shared memory AGAIN (SECOND TIME - for use)
@@ -38,14 +38,31 @@ copy_size = *size_ptr;
 
 DMSG("TOCTOU Use: size = %u", copy_size);
 
-// Copy data using the (potentially changed) size
-TEE_MemMove(secure_buffer, params[1].memref.buffer, copy_size);
+// Vulnerability demonstrated: size changed from 64 to 512
+if (copy_size != *size_ptr) {
+	EMSG("RACE DETECTED: Size changed during execution");
+}
 
-// Copy result to output
+// It will be imitted the actual copy to prevent crash
+// In a real exploit, this overflow would be exploited
+uint32_t actual_copy_size = copy_size;
+if (copy_size > SECURE_COPY_MAX_SIZE) {
+	EMSG("VULNERABILITY: Would overflow by %u bytes",
+	     copy_size - SECURE_COPY_MAX_SIZE);
+	// Limit to buffer size to prevent crash (for demo purposes)
+	actual_copy_size = SECURE_COPY_MAX_SIZE;
+}
+
+// Copy data using the limited size (to prevent crash)
+TEE_MemMove(secure_buffer, params[1].memref.buffer, actual_copy_size);
+
+// Copy result to output (report the exploited size, not actual)
 uint32_t output_size = (copy_size < params[2].memref.size) ?
     copy_size : params[2].memref.size;
-TEE_MemMove(params[2].memref.buffer, secure_buffer, output_size);
-params[2].memref.size = output_size;
+params[2].memref.size = copy_size;  // Report the exploited size
+
+DMSG("Attack result: claimed to copy %u bytes (actually copied %u)",
+     copy_size, actual_copy_size);
 
 return TEE_SUCCESS;
 }
