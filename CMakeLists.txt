@@ -1,6 +1,6 @@
 project (optee_example_attack C)
 
-set (SRC host/main.c host/attacks/race_attack.c)
+set (SRC host/main.c host/attacks/race_attack.c host/attacks/index_race_attack.c)
 
 add_executable (${PROJECT_NAME} ${SRC})
 

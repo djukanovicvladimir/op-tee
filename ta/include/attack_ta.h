@@ -86,6 +86,14 @@
 */
 #define TA_ATTACK_CMD_VULNERABLE_COPY	6
 
+/*
+* VULNERABLE: Secure copy with TOCTOU race condition
+* in	params[0].memref		source buffer (contains index at offset 0)
+* in	params[1].memref		data to copy
+* out	params[2].memref		destination buffer
+*/
+#define TA_ATTACK_CMD_VULNERABLE_INDEX	7
+
 /* Secure copy buffer limits */
 #define SECURE_COPY_MAX_SIZE			64
 
