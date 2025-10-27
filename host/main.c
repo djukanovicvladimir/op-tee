@@ -31,14 +31,13 @@
 
 /* OP-TEE TEE client API (built by optee_client) */
 #include <tee_client_api.h>
-#include "../../../optee_client/libteec/include/tee_client_api.h" // TODO: delete this line
 
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
-#include <stdint.h> // TODO: delete this line
 
 /* Local headers & definitions */
 #include "include/timing_attack.h"
+#include "include/fuzzing_attack.h"
 
 #define AES_TEST_BUFFER_SIZE	64
 #define AES_BLOCK_SIZE			16		/* Cannot be changed */
@@ -340,7 +339,8 @@ int main(int argc, char *argv[])
 		
 		// Check if attack enabled
 		if (strcmp(argv[1], "a") == 0 || strcmp(argv[1], "ta") == 0) {
-			main_timing_attack();
+			// main_timing_attack();
+			main_fuzzing_attack();
 		}
 	}
 
