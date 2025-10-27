@@ -34,6 +34,8 @@
 
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
+#include "attacks/race_attack.h"
+#include "attacks/index_race_attack.h"
 
 /* Local headers & definitions */
 #include "include/timing_attack.h"
@@ -323,8 +325,16 @@ int main(int argc, char *argv[])
 			res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
 			if (res != TEEC_SUCCESS)
 				errx(1, "DELETE_KEY failed with code 0x%x origin 0x%x", res, err_origin);
+	printf("   Key deleted successfully\n\n");
 
-			printf("   Key deleted successfully\n\n");
+
+	printf("   Key deleted successfully\n\n");
+
+	/* ===================================================
+	 * ATTACK TEST: Shared memory race condition attacks
+	 * =================================================== */
+	run_race_condition_attack(&ctx, &sess);
+	run_race_condition_index_attack(&ctx, &sess);
 
 			/*
 			* We're done with the TA, close the session and
