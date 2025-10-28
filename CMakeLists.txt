@@ -2,6 +2,7 @@ project (optee_example_attack C)
 
 set (SRC 
 	host/main.c
+	host/tests/tests.c
 	host/attacks/race_attack.c
 	host/attacks/index_race_attack.c
 	host/attacks/timing_attack.c
