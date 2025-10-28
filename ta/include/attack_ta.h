@@ -97,6 +97,13 @@
 /* Secure copy buffer limits */
 #define SECURE_COPY_MAX_SIZE			64
 
+/*
+ * Verify key with stored key
+ * in	params[0].memref		key data
+ * out	params[1].value.a		comparison result (0 = false, 1 = true)
+ */
+#define TA_ATTACK_CMD_VERIFY_KEY		8
+
 /* AES key sizes */
 #define AES_KEY_SIZE_128				16
 #define AES_KEY_SIZE_192				24
