@@ -1,6 +1,3 @@
-#ifndef TA_ATTACK_TIMING_ATTACK_H
-#define TA_ATTACK_TIMING_ATTACK_H
-
 #include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +10,9 @@
 
 /* For the UUID (found in the TA's h-file(s)) */
 #include <attack_ta.h>
+
+/* Local includes & definitions */
+#include "timing_attack.h"
 
 /* Set the number of tries for each byte in key */
 #define NUMBER_OF_TRIES 4
@@ -41,7 +41,7 @@ static int compare_timing(const void *a, const void *b) {
 }
 
 /* Helper function to print hex data */
-static void print_hex_ta(const char *label, const uint8_t *data, uint32_t len)
+static void print_hex(const char *label, const uint8_t *data, uint32_t len)
 {
 	printf("%s: ", label);
 	for (uint32_t i = 0; i < len; i++) {
@@ -219,6 +219,8 @@ void main_timing_attack(void)
 		pos++;
 	}
 	printf("\t\t-> Completed guess of %u bytes of key\n", count);
+	uint8_t key_guess[NUMBER_OF_BYTES];
+	memcpy(key_guess, key_buffer, count);
 	
 	// ==========================================================
 	// Wrap up
@@ -239,7 +241,7 @@ void main_timing_attack(void)
 	if (res != TEEC_SUCCESS)
 		errx(1, "OUTPUT_KEY failed with code 0x%x origin 0x%x", res, err_origin);
 
-	print_hex_ta("\tKey data: ", key_buffer, op.params[0].tmpref.size);
+	print_hex("\tKey data: ", key_buffer, op.params[0].tmpref.size);
 	printf("\n");
 
 	/*
@@ -248,7 +250,9 @@ void main_timing_attack(void)
 	*/
 	TEEC_CloseSession(&sess);
 	TEEC_FinalizeContext(&ctx);
-	printf("\n=== Timing attack completed successfully! ===\n\n");
-}
 
-#endif /* TA_ATTACK_TIMING_ATTACK_H */
+	if (memcmp(key_guess, key_buffer, count) == 0)
+		printf("\n=== Timing attack completed successfully! ===\n\n");
+	else
+		printf("\n=== Timing attack failed to find key! ===\n\n");
+}
