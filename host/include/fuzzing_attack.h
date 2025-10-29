@@ -33,14 +33,10 @@ static void print_result(const char *test_name, TEEC_Result res, const char *exp
 
 	if (res == TEEC_SUCCESS) {
 		stats.passed++;
-		printf("\n" COLOR_GREEN "  Success\n" COLOR_RESET);
-
-	} else if (res == TEEC_ERROR_BAD_PARAMETERS || res == TEEC_ERROR_SHORT_BUFFER) {
-		stats.failed++;
-		printf("\n" COLOR_YELLOW "  Failure type: %s\n" COLOR_RESET, expected);
+		printf("\n" COLOR_GREEN "  Test passed\n" COLOR_RESET);
 	} else {
-		stats.anomalies++;
-		printf("\n"COLOR_RED"  Anomaly detected! Result: 0x%x\n" COLOR_RESET, res);
+		stats.failed++;
+		printf("\n" COLOR_YELLOW "  Test failed\n" COLOR_RESET);
 	}
 }
 
@@ -122,7 +118,6 @@ static void attack_oversized_buffers(TEEC_Session *sess)
 	uint8_t iv[16];
 	memset(iv, 0, 16);
 
-	/* Create a key first */
 	memset(&op, 0, sizeof(op));
 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT, TEEC_NONE, TEEC_NONE, TEEC_NONE);
 	op.params[0].value.a = AES_KEY_SIZE_128;
@@ -145,10 +140,8 @@ static void attack_oversized_buffers(TEEC_Session *sess)
 				break;
 			}
 
-			/* Fill input with random data */
-			fill_random(massive_input, current_size);
+			fill_random(massive_input, current_size); // Fill input with random data
 
-			/* Prepare encryption operation */
 			memset(&op, 0, sizeof(op));
 			op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
 											 TEEC_MEMREF_TEMP_INPUT,
@@ -162,10 +155,8 @@ static void attack_oversized_buffers(TEEC_Session *sess)
 			op.params[3].tmpref.buffer = massive_output;
 			op.params[3].tmpref.size = current_size;
 
-			/* Attempt encryption */
 			res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
 
-			/* Print result for this iteration */
 			if (res == TEEC_SUCCESS) {
 				printf("   Iter [%d] - Size: %zu bytes (%zu KiB) - " COLOR_GREEN "SUCCESS" COLOR_RESET "\n",
 					iteration, current_size, current_size / 1024);
@@ -174,7 +165,6 @@ static void attack_oversized_buffers(TEEC_Session *sess)
 				printf("   Iter [%d] - Size: %zu bytes (%zu KiB) - " COLOR_YELLOW "FAILED" COLOR_RESET " (0x%x)\n",
 					iteration, current_size, current_size / 1024, res);
 
-				/* Free buffers and stop on first failure */
 				free(massive_input);
 				free(massive_output);
 				break;
@@ -192,10 +182,9 @@ static void attack_oversized_buffers(TEEC_Session *sess)
 		if (current_size > max_size) {
 			printf("   " COLOR_GREEN "Reached maximum test size %zu KiB without failure" COLOR_RESET "\n", (size_t)MAX_MASSIVE_SIZE/1024);
 		} else {
-			printf("   " COLOR_YELLOW "Stopped at %zu KiB due to failure" COLOR_RESET "\n", (current_size / 2)/1024);
+			printf("   " COLOR_YELLOW "Stopped at %zu KiB due to failure" COLOR_RESET "\n", current_size/1024);
 		}
 
-		/* Cleanup */
 		memset(&op, 0, sizeof(op));
 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
 		TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
@@ -214,16 +203,24 @@ static void attack_malformed_params(TEEC_Session *sess)
 
 	printf("Testing invalid parameter type combinations...\n\n");
 
+
+
 	/* Test 1: Wrong parameter types for CREATE_KEY */
 	printf("1. CREATE_KEY with MEMREF instead of VALUE...\n");
 	memset(&op, 0, sizeof(op));
-	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,  /* Wrong! Should be VALUE */
+	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_INPUT,  // should be TEEC_VALUE_INPUT
 									 TEEC_NONE, TEEC_NONE, TEEC_NONE);
 	op.params[0].tmpref.buffer = buffer;
 	op.params[0].tmpref.size = 16;
 
 	res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
-	print_result("Wrong param type (CREATE_KEY)", res, "Should reject");
+	print_result("Wrong param type (CREATE_KEY)", res, "Should reject (BAD_PARAMETERS)");
+	if (res != TEEC_ERROR_BAD_PARAMETERS) {
+		printf(COLOR_RED "Anomaly - Test 1 gave different error code!\n" COLOR_RESET);
+		stats.anomalies++;
+	}
+
+
 
 	/* Test 2: NULL buffer with non-zero size */
 	printf("\n2. RECEIVE_KEY with NULL buffer but size=16...\n");
@@ -234,7 +231,13 @@ static void attack_malformed_params(TEEC_Session *sess)
 	op.params[0].tmpref.size = 16;
 
 	res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_RECEIVE_KEY, &op, &err_origin);
-	print_result("NULL buffer with size>0", res, "Should reject or crash");
+	print_result("NULL buffer with size>0", res, "Should reject or crash (BAD_PARAMETERS)");
+	if (res != TEEC_ERROR_BAD_PARAMETERS) {
+		printf(COLOR_RED "Anomaly - Test 2 gave different error code!\n" COLOR_RESET);
+		stats.anomalies++;
+	}
+
+
 
 	/* Test 3: Encrypt without IV for CBC mode */
 	printf("\n3. CBC encryption with NULL IV...\n");
@@ -265,15 +268,24 @@ static void attack_malformed_params(TEEC_Session *sess)
 
 		res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
 		print_result("CBC with NULL IV", res, "Should crash or produce garbage");
+		if (res == TEEC_ERROR_TARGET_DEAD) {
+			printf(COLOR_RED "  Anomaly - Test 3 caused TA to crash\n" COLOR_RESET);
+			stats.anomalies++;
+		}
 
-		/* Cleanup */
 		memset(&op, 0, sizeof(op));
 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
 		TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
+	} else {
+		printf(COLOR_RED "Anomaly - Test 3\n" COLOR_RESET);
+		stats.anomalies++;
 	}
 
-	/* Test 4: Invalid algorithm ID */
-	printf("\n4. Encryption with invalid algorithm (0xACDC)...\n");
+
+
+
+	/* Test 4: Invalid algorithm ID - second try */
+	printf("\n4-2. Encryption with invalid algorithm (0xACDC)...\n");
 
 	memset(&op, 0, sizeof(op));
 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT, TEEC_NONE, TEEC_NONE, TEEC_NONE);
@@ -282,7 +294,7 @@ static void attack_malformed_params(TEEC_Session *sess)
 
 	if (res == TEEC_SUCCESS) {
 		uint8_t plaintext[64], ciphertext[64], iv[16];
-		memset(plaintext, 0x42, 64);
+		memset(plaintext, 0xDE, 64);
 		memset(iv, 0, 16);
 
 		memset(&op, 0, sizeof(op));
@@ -290,7 +302,7 @@ static void attack_malformed_params(TEEC_Session *sess)
 										 TEEC_MEMREF_TEMP_INPUT,
 										 TEEC_MEMREF_TEMP_INPUT,
 										 TEEC_MEMREF_TEMP_OUTPUT);
-		op.params[0].value.a = 0xACDC;  /* Invalid! */
+		op.params[0].value.a = 0xACDC;  // Invalid algorithm ID
 		op.params[1].tmpref.buffer = plaintext;
 		op.params[1].tmpref.size = 64;
 		op.params[2].tmpref.buffer = iv;
@@ -305,12 +317,15 @@ static void attack_malformed_params(TEEC_Session *sess)
 		memset(&op, 0, sizeof(op));
 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
 		TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
-	} else {
-
+	} else if (res == TEEC_ERROR_TARGET_DEAD) {
+		printf(COLOR_RED "  Anomaly - Test 4 key creation failed\n" COLOR_RESET);
+		stats.anomalies++;
 	}
 
+
+
 	/* Test 5: OUTPUT_KEY without creating key (uninitialized handle) */
-	printf("\n5. OUTPUT_KEY on uninitialized session...\n");
+	printf("\n5. OUTPUT_KEY without previously creating a key...\n");
 	printf("   (Testing if TA validates handle existence vs just NULL check)\n");
 
 	/* Try to output key without creating one first */
@@ -325,113 +340,16 @@ static void attack_malformed_params(TEEC_Session *sess)
 	print_result("Output uninitialized key", res, "Should reject (NO_DATA)");
 
 	if (res == TEEC_SUCCESS) {
-		printf(COLOR_RED "   CRITICAL: Successfully output non-existent key!\n" COLOR_RESET);
-		printf(COLOR_RED "   This suggests the TA only checks for NULL, not actual validity\n" COLOR_RESET);
-		// print_hex("   Leaked data (possibly garbage)", buffer, 16);
+		printf(COLOR_RED "  Anomaly - Test 5 should not succeed\n" COLOR_RESET);
+		stats.anomalies++;
+	} else if (res == TEEC_ERROR_TARGET_DEAD) {
+		printf(COLOR_RED "  Anomaly - Test 5 failed but not because of expected error\n" COLOR_RESET);
 		stats.anomalies++;
 	}
+
+
 }
 
-// /* ============================================================
-//  * ATTACK 3: State Machine Violations
-//  * ============================================================ */
-// static void attack_state_violations(TEEC_Session *sess)
-// {
-// 	print_header("STATE MACHINE VIOLATIONS");
-// 	TEEC_Result res;
-// 	TEEC_Operation op;
-// 	uint32_t err_origin;
-// 	uint8_t buffer[32];
-//
-// 	printf("Testing invalid operation sequences...\n\n");
-//
-// 	/* Test 1: Output key before creation */
-// 	printf("1. OUTPUT_KEY without creating key...\n");
-// 	memset(&op, 0, sizeof(op));
-// 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
-// 									 TEEC_NONE, TEEC_NONE, TEEC_NONE);
-// 	op.params[0].tmpref.buffer = buffer;
-// 	op.params[0].tmpref.size = 32;
-//
-// 	res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
-// 	print_result("Output non-existent key", res, "Should reject (NO_DATA)");
-//
-// 	/* Test 2: Encrypt without key */
-// 	printf("\n2. ENCRYPT without key...\n");
-// 	uint8_t plaintext[64], ciphertext[64], iv[16];
-// 	memset(plaintext, 0xCC, 64);
-// 	memset(iv, 0, 16);
-//
-// 	memset(&op, 0, sizeof(op));
-// 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-// 									 TEEC_MEMREF_TEMP_INPUT,
-// 									 TEEC_MEMREF_TEMP_INPUT,
-// 									 TEEC_MEMREF_TEMP_OUTPUT);
-// 	op.params[0].value.a = AES_ALGO_CBC;
-// 	op.params[1].tmpref.buffer = plaintext;
-// 	op.params[1].tmpref.size = 64;
-// 	op.params[2].tmpref.buffer = iv;
-// 	op.params[2].tmpref.size = 16;
-// 	op.params[3].tmpref.buffer = ciphertext;
-// 	op.params[3].tmpref.size = 64;
-//
-// 	res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
-// 	print_result("Encrypt without key", res, "Should reject (NO_DATA)");
-//
-// 	/* Test 3: Double delete */
-// 	printf("\n3. DELETE_KEY twice...\n");
-//
-// 	/* Create key */
-// 	memset(&op, 0, sizeof(op));
-// 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT, TEEC_NONE, TEEC_NONE, TEEC_NONE);
-// 	op.params[0].value.a = AES_KEY_SIZE_128;
-// 	res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
-//
-// 	if (res == TEEC_SUCCESS) {
-// 		/* Delete once */
-// 		memset(&op, 0, sizeof(op));
-// 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
-// 		res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
-// 		print_result("First DELETE", res, "Should succeed");
-//
-// 		/* Delete again */
-// 		res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
-// 		print_result("Second DELETE (double-free?)", res, "Should handle gracefully");
-// 	}
-//
-// 	/* Test 4: Use after delete */
-// 	printf("\n4. ENCRYPT after DELETE...\n");
-//
-// 	/* Create key */
-// 	memset(&op, 0, sizeof(op));
-// 	op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT, TEEC_NONE, TEEC_NONE, TEEC_NONE);
-// 	op.params[0].value.a = AES_KEY_SIZE_128;
-// 	res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
-//
-// 	if (res == TEEC_SUCCESS) {
-// 		/* Delete */
-// 		memset(&op, 0, sizeof(op));
-// 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
-// 		TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
-//
-// 		/* Try to encrypt */
-// 		memset(&op, 0, sizeof(op));
-// 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
-// 										 TEEC_MEMREF_TEMP_INPUT,
-// 										 TEEC_MEMREF_TEMP_INPUT,
-// 										 TEEC_MEMREF_TEMP_OUTPUT);
-// 		op.params[0].value.a = AES_ALGO_CBC;
-// 		op.params[1].tmpref.buffer = plaintext;
-// 		op.params[1].tmpref.size = 64;
-// 		op.params[2].tmpref.buffer = iv;
-// 		op.params[2].tmpref.size = 16;
-// 		op.params[3].tmpref.buffer = ciphertext;
-// 		op.params[3].tmpref.size = 64;
-//
-// 		res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
-// 		print_result("Use after free", res, "Should reject (NO_DATA)");
-// 	}
-// }
 
 /* ====== RANDOM FUZZING ATTACK ====== */
 static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
@@ -543,7 +461,7 @@ static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
 				fprintf(anomaly_log, "\n");
 				fflush(anomaly_log);
 			}
-		/* Progress indicator */
+		/* the following if is just for on-screen progress reference */
 		if ((i + 1) % 100 == 0)
 			printf("  Progress: %d/%d iterations\n", i + 1, iterations);
 	}
@@ -561,9 +479,8 @@ static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
 	free(fuzz_buffer);
 }
 
-/* ============================================================
- * Main entry point
- * ============================================================ */
+
+/* ====== MAIN FUZZING ATTACK FUNCTION ====== */
 void main_fuzzing_attack(void)
 {
 	TEEC_Result res;
@@ -573,18 +490,13 @@ void main_fuzzing_attack(void)
 	uint32_t err_origin;
 	int fuzz_iterations = FUZZ_ITERATIONS;
 
-	// /* Parse command line args */
-	// if (argc > 1)
-	// 	fuzz_iterations = atoi(argv[1]);
-
 	/* Seed random number generator */
 	srand(time(NULL) ^ getpid());
 
 	printf(COLOR_MAGENTA "\n");
-	printf("╔════════════════════════════════════════════════════════╗\n");
-	printf("║   OP-TEE INTERFACE VULNERABILITY FUZZER v1.0           ║\n");
-	printf("║   Testing: Malformed inputs & Memory corruption        ║\n");
-	printf("╚════════════════════════════════════════════════════════╝\n");
+	printf("=========================================================\n");
+	printf("     Malformed input, parameters and fuzzing attacks     \n");
+	printf("=========================================================\n");
 	printf(COLOR_RESET "\n");
 
 	/* Initialize TEE context */
@@ -598,33 +510,31 @@ void main_fuzzing_attack(void)
 	if (res != TEEC_SUCCESS)
 		errx(1, "TEEC_OpenSession failed: 0x%x origin 0x%x", res, err_origin);
 
-	printf("Session established with TA\n");
+	printf("Established session with TA\n");
 
 	/* Run attack scenarios */
-	// attack_oversized_buffers(&sess);
+	attack_random_fuzzing(&sess, fuzz_iterations);
+	attack_oversized_buffers(&sess);
 	attack_malformed_params(&sess);
-	// attack_state_violations(&sess);
-	// attack_random_fuzzing(&sess, fuzz_iterations);
 
 	/* Print summary */
 	printf("\n" COLOR_MAGENTA);
-	printf("╔════════════════════════════════════════════════════════╗\n");
-	printf("║                   FINAL SUMMARY                        ║\n");
-	printf("╚════════════════════════════════════════════════════════╝\n");
+	printf("==========================================================\n");
+	printf("                       Final summary                      \n");
+	printf("==========================================================\n");
 	printf(COLOR_RESET);
 	printf("\nTotal tests executed: %d\n", stats.total_tests);
-	printf(COLOR_GREEN "Properly handled: %d (%.1f%%)\n" COLOR_RESET,
-		   stats.failed, (float)stats.failed / stats.total_tests * 100);
-	printf(COLOR_YELLOW "Anomalies: %d (%.1f%%)\n" COLOR_RESET,
-		   stats.anomalies, (float)stats.anomalies / stats.total_tests * 100);
-	printf(COLOR_RED "Crashes/TEE errors: %d (%.1f%%)\n" COLOR_RESET,
-		   stats.crashes, (float)stats.crashes / stats.total_tests * 100);
+	printf(COLOR_GREEN "Passed: %d\n" COLOR_RESET,
+		   stats.failed);
+	printf(COLOR_RED "Anomalies: %d\n" COLOR_RESET,
+		   stats.anomalies);
+	printf(COLOR_YELLOW "Crashes/TEE errors: %d\n" COLOR_RESET,
+		   stats.crashes);
 
-	/* Cleanup */
 	TEEC_CloseSession(&sess);
 	TEEC_FinalizeContext(&ctx);
 
-	printf("\n" COLOR_CYAN "Fuzzing complete. Check OP-TEE logs for crash details.\n" COLOR_RESET);
+	printf("\n" COLOR_CYAN "Malformed inputs, parameters and fuzzing attack completed\n" COLOR_RESET);
 }
 
 #endif

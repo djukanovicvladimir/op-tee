@@ -9,9 +9,9 @@
 #include <unistd.h>
 
 #define MAX_BUFFER_SIZE 8192
-#define MIN_MASSIVE_SIZE 8192
-#define MAX_MASSIVE_SIZE 1048576
-#define FUZZ_ITERATIONS 1000
+#define MIN_MASSIVE_SIZE 8192 // 8 KiB
+#define MAX_MASSIVE_SIZE 33554432 // 32 MiB
+#define FUZZ_ITERATIONS 5000
 
 /* ANSI color codes for output */
 #define COLOR_RED     "\x1b[31m"
@@ -31,7 +31,6 @@ typedef struct {
 	int anomalies;
 } test_stats_t;
 
-/* Helper: Print test header */
 static void print_header(const char *test_name)
 {
 	printf("\n" COLOR_CYAN "========================================\n");
@@ -39,7 +38,6 @@ static void print_header(const char *test_name)
 	printf("========================================" COLOR_RESET "\n");
 }
 
-/* Helper: Generate random data */
 static void fill_random(uint8_t *buf, size_t len)
 {
 	for (size_t i = 0; i < len; i++)
@@ -68,7 +66,6 @@ static const char* get_param_type_name(uint32_t ptype)
 	}
 }
 
-/* Helper function to get command name */
 static const char* get_command_name(uint32_t cmd_id)
 {
 	switch (cmd_id) {
