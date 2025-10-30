@@ -40,6 +40,7 @@
 #include "attacks/race_attack.h"
 #include "attacks/index_race_attack.h"
 #include "attacks/timing_attack.h"
+#include "attacks/fuzzing_attack.h"
 
 // Program can be called with "t", "a" or "ta"
 // t = tests
@@ -95,6 +96,11 @@ int main(int argc, char *argv[])
 			* ATTACK TEST: Timing & exception attacks
 			* =================================================== */
 			main_timing_attack();
+
+			/* ===================================================
+			* ATTACK TEST: Fuzzing with random and malformed inputs
+			* =================================================== */
+			main_fuzzing_attack();
 		}
 	}
 

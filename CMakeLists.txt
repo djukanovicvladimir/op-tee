@@ -6,6 +6,7 @@ set (SRC
 	host/attacks/race_attack.c
 	host/attacks/index_race_attack.c
 	host/attacks/timing_attack.c
+	host/attacks/fuzzing_attack.c
 )
 
 add_executable (${PROJECT_NAME} ${SRC})
