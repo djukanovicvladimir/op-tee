@@ -325,7 +325,7 @@ static void attack_malformed_params(TEEC_Session *sess, uint8_t make_crash)
 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
 		TEEC_InvokeCommand(sess, TA_ATTACK_CMD_DELETE_KEY, &op, &err_origin);
 	} else if (res == TEEC_ERROR_TARGET_DEAD) {
-		printf(COLOR_RED "  Crash - Test 4 key creation failed\n" COLOR_RESET);
+		printf(COLOR_RED "  Test 4 key creation failed - Crashed TA?\n" COLOR_RESET);
 		stats.crashes++;
 	}
 
@@ -350,7 +350,7 @@ static void attack_malformed_params(TEEC_Session *sess, uint8_t make_crash)
 		printf(COLOR_RED "  Anomaly - Test 5 should not succeed\n" COLOR_RESET);
 		stats.anomalies++;
 	} else if (res == TEEC_ERROR_TARGET_DEAD) {
-		printf(COLOR_RED "  Crash - Test 5 failed but not because of expected error\n" COLOR_RESET);
+		printf(COLOR_RED "  Test 5 failed but not because of expected error - Crashed TA?\n" COLOR_RESET);
 		stats.crashes++;
 	}
 
@@ -585,13 +585,13 @@ void main_fuzzing_attack(void)
 	printf("                       Final summary                      \n");
 	printf("==========================================================\n");
 	// printf(COLOR_RESET);
-	printf("\nTotal tests executed: %d\n", stats.total_tests);
+	// printf("\nTotal tests executed: %d\n", stats.total_tests);
 	// printf(COLOR_GREEN "Passed: %d\n" COLOR_RESET,
 	// 	   stats.failed);
-	printf(COLOR_RED "Anomalies: %d\n" COLOR_RESET,
+	printf(COLOR_YELLOW "Anomalies: %d\n" COLOR_RESET,
 		   stats.anomalies);
-	// printf(COLOR_YELLOW "Crashes/TEE errors: %d\n" COLOR_RESET,
-	// 	   stats.crashes);
+	printf(COLOR_RED "Crashes/TEE errors: %d\n" COLOR_RESET,
+		   stats.crashes);
 
 	printf("\n==========================================================\n");
 	printf("     Malformed input, parameters and fuzzing attacks - END\n");
