@@ -290,6 +290,160 @@ void main_tests(void)
 
     printf("   Key deleted successfully\n\n");
 
+    /* ========================================
+    * TEST 3: Algorithm Validation Attack
+    * ======================================== */
+    printf("=== TEST 3: Algorithm Validation Attack ===\n\n");
+
+    uint32_t invalid_algorithms[] = {
+        0xFFFFFFFF,    // Maximum value
+        0x12345678,    // Random invalid value
+        0xDEADBEEF,    // Another invalid value
+        10,            // Just above valid range
+        4              // Just above valid range
+    };
+
+    /* First create a valid key to use */
+    memset(&op, 0, sizeof(op));
+    op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                   TEEC_NONE,
+                                   TEEC_NONE,
+                                   TEEC_NONE);
+    op.params[0].value.a = 16;  // AES-128
+    res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
+    if (res != TEEC_SUCCESS) {
+        printf("Failed to create key for algorithm attack: 0x%x\n", res);
+        return;
+    }
+
+    /* Prepare test data */
+    uint8_t test_data[64];
+    uint8_t output_data[64];
+    memset(test_data, 0x41, sizeof(test_data));  // Fill with 'A's
+
+    /* Try encryption with invalid algorithms */
+    for (size_t i = 0; i < sizeof(invalid_algorithms)/sizeof(uint32_t); i++) {
+        printf("Testing invalid algorithm: 0x%x\n", invalid_algorithms[i]);
+        
+        memset(&op, 0, sizeof(op));
+        op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                       TEEC_MEMREF_TEMP_INPUT,
+                                       TEEC_MEMREF_TEMP_INPUT,
+                                       TEEC_MEMREF_TEMP_OUTPUT);
+        op.params[0].value.a = invalid_algorithms[i];
+        op.params[1].tmpref.buffer = test_data;
+        op.params[1].tmpref.size = sizeof(test_data);
+        op.params[2].tmpref.buffer = iv;
+        op.params[2].tmpref.size = AES_BLOCK_SIZE;
+        op.params[3].tmpref.buffer = output_data;
+        op.params[3].tmpref.size = sizeof(output_data);
+
+        res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+        if (res == TEEC_SUCCESS) {
+            printf("VULNERABILITY: TA accepted invalid algorithm 0x%x!\n", 
+                   invalid_algorithms[i]);
+            print_hex("Output data", output_data, sizeof(output_data));
+        } else {
+            printf("Algorithm 0x%x rejected with: 0x%x\n", 
+                   invalid_algorithms[i], res);
+        }
+    }
+
+    printf("\nTest completed.\n\n");
+
+
+    /* ========================================
+    * TEST 4: Key Output Buffer Attack
+    * ======================================== */
+    printf("=== TEST 4: Key Output Buffer Attack ===\n\n");
+    printf("Description: Testing for buffer overflow in key output\n");
+    printf("Expected: TA should reject small output buffers\n\n");
+
+    /* Create a valid key first */
+    memset(&op, 0, sizeof(op));
+    op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                   TEEC_NONE,
+                                   TEEC_NONE,
+                                   TEEC_NONE);
+    op.params[0].value.a = AES_KEY_SIZE_256;  // Create 32-byte key
+
+    res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
+    if (res != TEEC_SUCCESS) {
+        printf("Failed to create key for output test: 0x%x\n", res);
+        return;
+    }
+
+    /* Try to output 32-byte key into 16-byte buffer */
+    uint8_t small_buf[16];
+    memset(&op, 0, sizeof(op));
+    op.paramTypes = TEEC_PARAM_TYPES(TEEC_MEMREF_TEMP_OUTPUT,
+                                   TEEC_NONE,
+                                   TEEC_NONE,
+                                   TEEC_NONE);
+    op.params[0].tmpref.buffer = small_buf;
+    op.params[0].tmpref.size = sizeof(small_buf);
+
+    res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_OUTPUT_KEY, &op, &err_origin);
+    if (res == TEEC_SUCCESS) {
+        printf("VULNERABILITY DETECTED: Buffer overflow in key output!\n");
+        printf("Security Impact: Potential key material leak\n");
+        print_hex("Truncated key material", small_buf, sizeof(small_buf));
+    } else {
+        printf("Output buffer attack blocked: 0x%x\n", res);
+    }
+
+    printf("\n");
+
+    /* ========================================
+    * TEST 5: Input Length Validation Attack
+    * ======================================== */
+    printf("=== TEST 5: Input Length Validation Attack ===\n\n");
+    printf("Description: Testing for missing input length validation\n");
+    printf("Expected: TA should validate input buffer lengths\n\n");
+
+    /* Create a valid key first */
+    memset(&op, 0, sizeof(op));
+    op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                   TEEC_NONE,
+                                   TEEC_NONE,
+                                   TEEC_NONE);
+    op.params[0].value.a = 16;  // AES-128
+    res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_CREATE_KEY, &op, &err_origin);
+
+    /* Try encryption with invalid input lengths */
+    uint32_t invalid_lengths[] = {
+        0,              // Zero length
+        0xFFFF         // Very large size
+    };
+
+    for (size_t i = 0; i < sizeof(invalid_lengths)/sizeof(uint32_t); i++) {
+        printf("Testing input length: %u bytes\n", invalid_lengths[i]);
+        
+        memset(&op, 0, sizeof(op));
+        op.paramTypes = TEEC_PARAM_TYPES(TEEC_VALUE_INPUT,
+                                       TEEC_MEMREF_TEMP_INPUT,
+                                       TEEC_MEMREF_TEMP_INPUT,
+                                       TEEC_MEMREF_TEMP_OUTPUT);
+        op.params[0].value.a = AES_ALGO_CBC;
+        op.params[1].tmpref.buffer = plaintext;
+        op.params[1].tmpref.size = invalid_lengths[i];
+        op.params[2].tmpref.buffer = iv;
+        op.params[2].tmpref.size = AES_BLOCK_SIZE;
+        op.params[3].tmpref.buffer = ciphertext;
+        op.params[3].tmpref.size = invalid_lengths[i];
+
+        res = TEEC_InvokeCommand(&sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
+        if (res == TEEC_SUCCESS) {
+            printf("VULNERABILITY: TA accepted invalid input length %u!\n", 
+                   invalid_lengths[i]);
+            print_hex("Output data", ciphertext, invalid_lengths[i]);
+        } else {
+            printf("Length %u rejected with: 0x%x\n", invalid_lengths[i], res);
+        }
+    }
+
+    printf("\nTest completed.\n\n");
+
     /*
     * We're done with the TA, close the session and
     * destroy the context.

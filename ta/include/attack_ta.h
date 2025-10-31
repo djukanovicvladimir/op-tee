@@ -101,6 +101,11 @@
  */
 #define TA_ATTACK_CMD_VERIFY_KEY		8
 
+/*
+ * Number of commands implemented
+ */
+#define TA_ATTACK_CMD_NR    9
+
 /* Secure copy buffer limits */
 #define SECURE_COPY_MAX_SIZE			64
 
