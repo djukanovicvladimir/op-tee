@@ -12,7 +12,7 @@
 #define ARRAY_SIZE 10 
 
 uint32_t min = 10;
-uint32_t max = 35;
+uint32_t max = 20;
 uint32_t randomNumberInRange = 0;
 
 typedef struct {
@@ -117,7 +117,7 @@ void run_race_condition_index_attack(TEEC_Context *ctx, TEEC_Session *sess){
 		op.paramTypes = TEEC_PARAM_TYPES(
             TEEC_MEMREF_WHOLE, // params[0] = index (shared memory)
             TEEC_VALUE_OUTPUT, // params[1] = array value (simple value)
-            TEEC_NONE,   // params[2] = unused
+            TEEC_VALUE_OUTPUT,   // params[2] = leaked secret indicator
             TEEC_NONE  // params[3] = unused
 
 		);

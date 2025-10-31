@@ -17,7 +17,7 @@ TEE_Result vulnerable_array_access(TEE_Param params[4])
       // PUBLIC DATA - Normal array (accessible with index 0-9)
       uint8_t public_array[10] = {10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
 
-      // SECRET DATA - Right after the array in memory!
+      // SECRET DATA - Right after the array in memory
       uint32_t secret_key = 0xDEADBEEF;
       uint8_t secret_pin[4] = {1, 2, 3, 4};
 
