@@ -3,17 +3,17 @@
 ## Table of contents
 
 - [Overview](#overview)
-- [Installation](#installation)
+  - [Installation](#installation)
   - [Running](#running)
 - [Implementation details](#implementation-details)
   - [Application structure](#application-structure)
-  - [Attack suite & vulnerabilities](#attack-suite--vulnerabilities)
-    - [Malformed input & fuzzing attacks](#malformed-input--fuzzing-attacks)
-    - [Shared memory & race condition attacks](#shared-memory--race-condition-attacks)
+  - [Attack suite & vulnerabilities](#attack-suite-vulnerabilities)
+    - [Malformed input & fuzzing attacks](#malformed-input-fuzzing-attacks)
+    - [Shared memory & race condition attacks](#shared-memory-race-condition-attacks)
     - [Timing attacks](#timing-attacks)
 - [Results](#results)
-  - [Malformed input & fuzzing attacks](#malformed-input--fuzzing-attacks-1)
-  - [Shared memory & race condition attacks](#shared-memory--race-condition-attacks-1)
+  - [Malformed input & fuzzing attacks](#malformed-input-fuzzing-attacks-1)
+  - [Shared memory & race condition attacks](#shared-memory-race-condition-attacks-1)
   - [Timing attacks](#timing-attacks-1)
 - [Future directions](#future-directions)
 
@@ -43,13 +43,14 @@ make run
 
 Afterwards, this repository can be cloned into `optee/optee_examples` subdirectory and will be built along with the other examples. The resulting executable is `optee_example_attack`.
 
-## Running
+### Running
 
 In the Normal World, the client application can run tests or attacks depending on the input text (`t` = tests, `a` = attacks, `ta` = both tests and attacks). For example, the tests and attacks can be run together with:
 
 ```jsx
 optee_example_attack ta
 ```
+Note that running with `t` or `ta` will cause an expected system crash at the end, which is the result of the final malformed input test.
 
 # Implementation details
 
@@ -161,11 +162,11 @@ The memory persists across the call; it is not destroyed until `TEEC_ReleaseShar
 
 In the first implementation, the main thread and the race thread share a pointer to the exact physical memory location. Defined in the following way:
 
-```jsx
+```c
 *(uint32_t *)shm_size.buffer = SAFE_SIZE;  // Write 64 to shared memory (CA)
 ```
 
-```jsx
+```c
 race_ctx.size_ptr = (uint32_t *)shm_size.buffer;//receive size of shared mempory (TA)
 ```
 
@@ -188,7 +189,7 @@ To demonstrate the critical aspect of shared memory, another vulnerability was i
 
 Memory layout in TA:
 
-```jsx
+```c
 // PUBLIC DATA - Normal array (accessible with index 0-9)
 uint8_t public_array[10] = {10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
 // SECRET DATA - Right after the array in memory
@@ -227,7 +228,7 @@ and the median from multiple tries was used to sort the byte guesses. The maximu
 
 ## Malformed input & fuzzing attacks
 
-```makefile
+```jsx
 === TEST 3: Algorithm Validation Attack ===
 
 Testing invalid algorithm: 0xffffffff
@@ -253,7 +254,7 @@ The test passed invalid algorithm values like `0xFFFFFFFF`, `0x12345678`, and ot
 
 In this way, an attacker can inject a fake algorithm ID and force it to use an unintended internal interpretation. Then they could analyze or manipulate ciphertexts to leak data or cause faults.
 
-```makefile
+```jsx
 === TEST 4: Key Output Buffer Attack ==
 
 VULNERABILITY DETECTED: Buffer overflow in key output!
@@ -263,7 +264,7 @@ Truncated key material: b8ddc8dcffff0000c0fb6591ffff0000
 
 Trusted Application failed to properly validate the size of the output buffer before writing a full 32-byte key into a much smaller 16-byte space. As a result, part of the key was written and exposed to the normal world, confirming a buffer overflow and key material leak. This indicates a serious security flaw, as an attacker could potentially extract sensitive cryptographic keys or cause further memory corruption. Even a partial leak of key material is dangerous, and leaked bytes can dramatically reduce the effort required in brute-force or cryptanalysis attacks.
 
-```makefile
+```jsx
 === TEST 5: Input Length Validation Attack ===
 
 Testing input length: 0 bytes
@@ -472,7 +473,7 @@ Here the 3rd test invokes the TEE for an encryption operation with a NULL IV and
 
 The following is an output print of the attack, where it successfully exchanges the values between both worlds. As mentioned earlier, the new memory region was copied to a variable to ensure that the other attacks could run afterwards.
 
-```
+```jsx
 === RACE CONDITION ATTACK ===
 This demonstrates a shared memopry race condition vulnerability
 shared memory is modified between validation and use.
@@ -504,7 +505,7 @@ Attack complete
 
 For the second implementation, it is evident that TA fails to validate the index bounds properly and can leak sensitive data from the Secure World to an attacker in the Normal World.
 
-```
+```jsx
 This demonstrates a shared memopry race condition vulnerability
 the index that access to the array is modified
 
@@ -543,7 +544,7 @@ Attack complete
 
 The following is an output print of the attack, where it successfully found the first 4 bytes of the secret key. Note that the delay required for each guess increased with position, and finding all 24 bytes would take some time. Our artificial delay for `TEE_Wait()` was 6 milliseconds, which was short enough to guess multiple bytes in an acceptable time, but long enough to allow statistical significance in byte selection.
 
-```
+```jsx
 ===  Timing attack ===
 
 The goal of the attack is to guess an auto-generated
