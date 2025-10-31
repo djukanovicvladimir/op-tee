@@ -49,11 +49,7 @@ int main(int argc, char *argv[])
 {
 	// Check if we will run the tests / attacks
 	if (argc > 1) {
-		// Check if tests enabled
-		if (strcmp(argv[1], "t") == 0 || strcmp(argv[1], "ta") == 0) {
-			main_tests();
-		}
-		
+
 		// Check if attack enabled
 		if (strcmp(argv[1], "a") == 0 || strcmp(argv[1], "ta") == 0) {
 			/* ===================================================
@@ -66,7 +62,7 @@ int main(int argc, char *argv[])
 			TEEC_Operation op;
 			TEEC_UUID uuid = TA_ATTACK_UUID;
     		uint32_t err_origin;
-			
+
 			/* Initialize a context connecting us to the TEE */
 			res = TEEC_InitializeContext(NULL, &ctx);
 			if (res != TEEC_SUCCESS)
@@ -101,6 +97,10 @@ int main(int argc, char *argv[])
 			* ATTACK TEST: Fuzzing with random and malformed inputs
 			* =================================================== */
 			main_fuzzing_attack();
+		}
+		// Check if tests enabled
+		if (strcmp(argv[1], "t") == 0 || strcmp(argv[1], "ta") == 0) {
+			main_tests();
 		}
 	}
 
