@@ -291,7 +291,7 @@ static void attack_malformed_params(TEEC_Session *sess, uint8_t make_crash)
 
 
 
-	/* Test 4: Invalid algorithm ID - second try */
+	/* Test 4: Invalid algorithm ID */
 	printf("\n4. Encryption with invalid algorithm (0xACDC)...\n");
 
 	memset(&op, 0, sizeof(op));
@@ -319,7 +319,7 @@ static void attack_malformed_params(TEEC_Session *sess, uint8_t make_crash)
 
 		res = TEEC_InvokeCommand(sess, TA_ATTACK_CMD_ENCRYPT, &op, &err_origin);
 		print_result("Invalid algorithm ID", res, "Should reject (BAD_PARAMETERS)");
-
+		printf("Possible pass of this test may missing algorithm validation\n");
 		/* Cleanup */
 		memset(&op, 0, sizeof(op));
 		op.paramTypes = TEEC_PARAM_TYPES(TEEC_NONE, TEEC_NONE, TEEC_NONE, TEEC_NONE);
@@ -360,9 +360,12 @@ static void attack_malformed_params(TEEC_Session *sess, uint8_t make_crash)
 
 
 /* ====== RANDOM FUZZING ATTACK ====== */
-static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
+static void attack_random_fuzzing(/*TEEC_Session *sess, int iterations*/)
 {
 	print_header("RANDOM FUZZING");
+	TEEC_Context ctx;
+	TEEC_Session sess;
+	TEEC_UUID uuid = TA_ATTACK_UUID;
 	TEEC_Result res;
 	TEEC_Operation op;
 	uint32_t err_origin;
@@ -370,6 +373,12 @@ static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
 	FILE *anomaly_log = NULL;
 	time_t now;
 	char timestamp[64];
+	uint32_t iterations = FUZZ_ITERATIONS;
+	int i;
+	/* keep track of which command IDs make the TA succeed or crash */
+	uint32_t success_counts[TA_ATTACK_CMD_NR+1] = {0};
+	uint32_t crash_counts[TA_ATTACK_CMD_NR+1] = {0};
+	uint32_t extraction_counts[TA_ATTACK_CMD_NR+1] = {0};
 
 	anomaly_log = fopen("fuzzer_anomalies.txt", "a");
 	if (!anomaly_log) {
@@ -390,9 +399,28 @@ static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
 	int crashes = 0;
 	int success = 0;
 
-	for (int i = 0; i < iterations; i++) {
+	res = TEEC_InitializeContext(NULL, &ctx);
+	if (res != TEEC_SUCCESS)
+		errx(1, "TEEC_InitializeContext failed: 0x%x", res);
+
+	/* Open session */
+	res = TEEC_OpenSession(&ctx, &sess, &uuid,
+						   TEEC_LOGIN_PUBLIC, NULL, NULL, &err_origin);
+	if (res != TEEC_SUCCESS)
+		errx(1, "TEEC_OpenSession failed: 0x%x origin 0x%x", res, err_origin);
+	for (i = 0; i < iterations; i++) {
+		if (i && (res == TEEC_ERROR_TARGET_DEAD /*|| err_origin == TEEC_ORIGIN_TEE*/)) {
+			res = TEEC_InitializeContext(NULL, &ctx);
+			if (res != TEEC_SUCCESS)
+				errx(1, "TEEC_InitializeContext failed: 0x%x", res);
+
+			/* Open session */
+			res = TEEC_OpenSession(&ctx, &sess, &uuid,
+								   TEEC_LOGIN_PUBLIC, NULL, NULL, &err_origin);
+		}
 		/* Random command ID */
-		uint32_t cmd_id = rand() % 10;  /* 0-9, some invalid */
+		uint32_t cmd_id = rand() % (TA_ATTACK_CMD_NR + 1);  /* 0-9, some invalid */
+		extraction_counts[cmd_id]++;
 
 		/* Random parameter types */
 		uint32_t pt0 = rand() % 8;
@@ -420,47 +448,49 @@ static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
 		}
 
 		/* Invoke with random parameters */
-		res = TEEC_InvokeCommand(sess, cmd_id, &op, &err_origin);
+		res = TEEC_InvokeCommand(&sess, cmd_id, &op, &err_origin);
 
-		if (res == TEEC_SUCCESS)
+		if (res == TEEC_SUCCESS) {
 			success++;
-		if (anomaly_log) {
-			fprintf(anomaly_log, "ANOMALY #%d (Iteration %d):\n", success, i + 1);
-			fprintf(anomaly_log, "  Result: TEEC_SUCCESS (0x%08x)\n", res);
-			fprintf(anomaly_log, "  Command ID: %u (%s)\n", cmd_id, get_command_name(cmd_id));
-			fprintf(anomaly_log, "  Error Origin: 0x%08x\n", err_origin);
-			fprintf(anomaly_log, "  Parameter Types:\n");
-			fprintf(anomaly_log, "    param[0]: %u (%s)\n", pt0, get_param_type_name(pt0));
-			fprintf(anomaly_log, "    param[1]: %u (%s)\n", pt1, get_param_type_name(pt1));
-			fprintf(anomaly_log, "    param[2]: %u (%s)\n", pt2, get_param_type_name(pt2));
-			fprintf(anomaly_log, "    param[3]: %u (%s)\n", pt3, get_param_type_name(pt3));
+			success_counts[cmd_id]++;
+			if (anomaly_log) {
+				fprintf(anomaly_log, "ANOMALY #%d (Iteration %d):\n", success, i + 1);
+				fprintf(anomaly_log, "  Result: TEEC_SUCCESS (0x%08x)\n", res);
+				fprintf(anomaly_log, "  Command ID: %u (%s)\n", cmd_id, get_command_name(cmd_id));
+				fprintf(anomaly_log, "  Error Origin: 0x%08x\n", err_origin);
+				fprintf(anomaly_log, "  Parameter Types:\n");
+				fprintf(anomaly_log, "    param[0]: %u (%s)\n", pt0, get_param_type_name(pt0));
+				fprintf(anomaly_log, "    param[1]: %u (%s)\n", pt1, get_param_type_name(pt1));
+				fprintf(anomaly_log, "    param[2]: %u (%s)\n", pt2, get_param_type_name(pt2));
+				fprintf(anomaly_log, "    param[3]: %u (%s)\n", pt3, get_param_type_name(pt3));
 
-			/* Log parameter values */
-			fprintf(anomaly_log, "  Parameter Values:\n");
-			for (int j = 0; j < 4; j++) {
-				uint32_t ptype = TEEC_PARAM_TYPE_GET(op.paramTypes, j);
+				/* Log parameter values */
+				fprintf(anomaly_log, "  Parameter Values:\n");
+				for (int j = 0; j < 4; j++) {
+					uint32_t ptype = TEEC_PARAM_TYPE_GET(op.paramTypes, j);
 
-				if (ptype == TEEC_MEMREF_TEMP_INPUT || ptype == TEEC_MEMREF_TEMP_OUTPUT ||
-					ptype == TEEC_MEMREF_TEMP_INOUT) {
-					fprintf(anomaly_log, "    param[%d].memref.buffer: %p\n",
-						j, op.params[j].tmpref.buffer);
-					fprintf(anomaly_log, "    param[%d].memref.size: %zu\n",
-						j, op.params[j].tmpref.size);
-					} else if (ptype == TEEC_VALUE_INPUT || ptype == TEEC_VALUE_OUTPUT ||
-							   ptype == TEEC_VALUE_INOUT) {
-						fprintf(anomaly_log, "    param[%d].value.a: 0x%08x (%u)\n",
-							j, op.params[j].value.a, op.params[j].value.a);
-						fprintf(anomaly_log, "    param[%d].value.b: 0x%08x (%u)\n",
-							j, op.params[j].value.b, op.params[j].value.b);
-							   } else if (ptype == TEEC_NONE) {
-							   	fprintf(anomaly_log, "    param[%d]: NONE\n", j);
-							   }
+					if (ptype == TEEC_MEMREF_TEMP_INPUT || ptype == TEEC_MEMREF_TEMP_OUTPUT ||
+						ptype == TEEC_MEMREF_TEMP_INOUT) {
+						fprintf(anomaly_log, "    param[%d].memref.buffer: %p\n",
+							j, op.params[j].tmpref.buffer);
+						fprintf(anomaly_log, "    param[%d].memref.size: %zu\n",
+							j, op.params[j].tmpref.size);
+						} else if (ptype == TEEC_VALUE_INPUT || ptype == TEEC_VALUE_OUTPUT ||
+								   ptype == TEEC_VALUE_INOUT) {
+							fprintf(anomaly_log, "    param[%d].value.a: 0x%08x (%u)\n",
+								j, op.params[j].value.a, op.params[j].value.a);
+							fprintf(anomaly_log, "    param[%d].value.b: 0x%08x (%u)\n",
+								j, op.params[j].value.b, op.params[j].value.b);
+								   } else if (ptype == TEEC_NONE) {
+							   		fprintf(anomaly_log, "    param[%d]: NONE\n", j);
+								   }
+				}
+				fprintf(anomaly_log, "\n");
+				fflush(anomaly_log);  /* Ensure data is written immediately */
 			}
-			fprintf(anomaly_log, "\n");
-			fflush(anomaly_log);  /* Ensure data is written immediately */
-		}
-		else if (res == TEEC_ERROR_TARGET_DEAD || err_origin == TEEC_ORIGIN_TEE)
+		} else if (res == TEEC_ERROR_TARGET_DEAD || err_origin == TEEC_ORIGIN_TEE) {
 			crashes++;
+			crash_counts[cmd_id]++;
 			if (anomaly_log) {
 				fprintf(anomaly_log, "CRASH #%d (Iteration %d):\n", crashes, i + 1);
 				fprintf(anomaly_log, "  Result: 0x%08x\n", res);
@@ -468,23 +498,59 @@ static void attack_random_fuzzing(TEEC_Session *sess, int iterations)
 				fprintf(anomaly_log, "  Error Origin: 0x%08x\n", err_origin);
 				fprintf(anomaly_log, "\n");
 				fflush(anomaly_log);
+
+				fprintf(anomaly_log, "  Parameter Types:\n");
+				fprintf(anomaly_log, "    param[0]: %u (%s)\n", pt0, get_param_type_name(pt0));
+				fprintf(anomaly_log, "    param[1]: %u (%s)\n", pt1, get_param_type_name(pt1));
+				fprintf(anomaly_log, "    param[2]: %u (%s)\n", pt2, get_param_type_name(pt2));
+				fprintf(anomaly_log, "    param[3]: %u (%s)\n", pt3, get_param_type_name(pt3));
+
+				fprintf(anomaly_log, "  Parameter Values:\n");
+				for (int j = 0; j < 4; j++) {
+					uint32_t ptype = TEEC_PARAM_TYPE_GET(op.paramTypes, j);
+
+					if (ptype == TEEC_MEMREF_TEMP_INPUT || ptype == TEEC_MEMREF_TEMP_OUTPUT ||
+					 ptype == TEEC_MEMREF_TEMP_INOUT) {
+						fprintf(anomaly_log, "    param[%d].memref.buffer: %p\n",
+						 j, op.params[j].tmpref.buffer);
+						fprintf(anomaly_log, "    param[%d].memref.size: %zu\n",
+						 j, op.params[j].tmpref.size);
+					 } else if (ptype == TEEC_VALUE_INPUT || ptype == TEEC_VALUE_OUTPUT ||
+					      ptype == TEEC_VALUE_INOUT) {
+					 	fprintf(anomaly_log, "    param[%d].value.a: 0x%08x (%u)\n",
+						  j, op.params[j].value.a, op.params[j].value.a);
+					 	fprintf(anomaly_log, "    param[%d].value.b: 0x%08x (%u)\n",
+						  j, op.params[j].value.b, op.params[j].value.b);
+					      } else if (ptype == TEEC_NONE) {
+					      	fprintf(anomaly_log, "    param[%d]: NONE\n", j);
+					      }
+				}
+				fprintf(anomaly_log, "\n");
+				fflush(anomaly_log);
 			}
+			TEEC_CloseSession(&sess);
+			TEEC_FinalizeContext(&ctx);
+			printf("  TA crashed at iteration %d\n",i);
+		}
 		/* the following if is just for on-screen progress reference */
 		if ((i + 1) % 100 == 0)
 			printf("  Progress: %d/%d iterations\n", i + 1, iterations);
 	}
 
 	printf("\nFuzzing Results:\n");
-	printf("  Total iterations: %d\n", iterations);
+	printf("  Total iterations: %d\n", i);
 	printf("  Unexpected successes: " COLOR_YELLOW "%d" COLOR_RESET "\n", success);
 	printf("  Crashes/TEE errors: " COLOR_RED "%d" COLOR_RESET "\n", crashes);
-	printf("  Normal rejections: %d\n", iterations - success - crashes);
+	printf("  Normal rejections: %d\n", i - success - crashes);
 
-	// stats.total_tests += iterations;
-	// stats.crashes += crashes;
-	// stats.anomalies += success;
+	printf("\nCommand IDs occurrence:\n");
+	for (int j = 0; j <= TA_ATTACK_CMD_NR; j++) {
+		printf("  %2d: %-16s \tprovoked %3u crashes - %3u unexpected success - out of %3u extractions\n",
+			j,get_command_name(j),crash_counts[j],success_counts[j],extraction_counts[j]);
+	}
 
 	free(fuzz_buffer);
+	if (anomaly_log) fclose(anomaly_log);
 }
 
 
@@ -496,35 +562,17 @@ void main_fuzzing_attack(void)
 	TEEC_Session sess;
 	TEEC_UUID uuid = TA_ATTACK_UUID;
 	uint32_t err_origin;
-	int fuzz_iterations = FUZZ_ITERATIONS;
 
 	/* Seed random number generator */
 	srand(time(NULL) ^ getpid());
 
-	// printf(COLOR_MAGENTA "\n");
 	printf("=========================================================\n");
 	printf("     Malformed input, parameters and fuzzing attacks     \n");
 	printf("=========================================================\n");
-	// printf(COLOR_RESET "\n");
 
 
 
-	/* ====== attack_random_fuzzing() ====== */
-	res = TEEC_InitializeContext(NULL, &ctx);
-	if (res != TEEC_SUCCESS)
-		errx(1, "TEEC_InitializeContext failed: 0x%x", res);
-
-	/* Open session */
-	res = TEEC_OpenSession(&ctx, &sess, &uuid,
-						   TEEC_LOGIN_PUBLIC, NULL, NULL, &err_origin);
-	if (res != TEEC_SUCCESS)
-		errx(1, "TEEC_OpenSession failed: 0x%x origin 0x%x", res, err_origin);
-
-	/* Run attack scenarios */
-	attack_random_fuzzing(&sess, fuzz_iterations);
-	TEEC_CloseSession(&sess);
-	TEEC_FinalizeContext(&ctx);
-
+	attack_random_fuzzing();
 
 
 
@@ -541,7 +589,6 @@ void main_fuzzing_attack(void)
 	attack_oversized_buffers(&sess);
 	TEEC_CloseSession(&sess);
 	TEEC_FinalizeContext(&ctx);
-
 
 
 
@@ -580,14 +627,9 @@ void main_fuzzing_attack(void)
 
 
 	/* Print summary */
-	// printf("\n" COLOR_MAGENTA);
 	printf("==========================================================\n");
 	printf("                       Final summary                      \n");
 	printf("==========================================================\n");
-	// printf(COLOR_RESET);
-	// printf("\nTotal tests executed: %d\n", stats.total_tests);
-	// printf(COLOR_GREEN "Passed: %d\n" COLOR_RESET,
-	// 	   stats.failed);
 	printf(COLOR_YELLOW "Anomalies: %d\n" COLOR_RESET,
 		   stats.anomalies);
 	printf(COLOR_RED "Crashes/TEE errors: %d\n" COLOR_RESET,

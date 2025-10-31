@@ -192,28 +192,25 @@ static TEE_Result cmd_output_key(void *sess_ctx,
 	struct attack_ta_sess *sess;
 	TEE_Result res;
 	TEE_Attribute attr;
-
-	/* Validate output buffer size */
-	sess = (struct attack_ta_sess *)sess_ctx;
-	if (params[0].memref.size < key_storage[sess->key_id].key_size)
-		return TEE_ERROR_SHORT_BUFFER;
+	uint32_t key_size;
 
 	/* Check that key exists */
+	sess = (struct attack_ta_sess *)sess_ctx;
 	if (key_storage[sess->key_id].key_handle == TEE_HANDLE_NULL)
 		return TEE_ERROR_NO_DATA;
 
-	/* Get key material */
+	/* Force key size to match output buffer size */
+	key_size = params[0].memref.size;  // Use whatever size the client provided
+
+	/* Get key material without size validation */
 	res = TEE_GetObjectBufferAttribute(
 		key_storage[sess->key_id].key_handle,
 		TEE_ATTR_SECRET_VALUE,
 		params[0].memref.buffer,
-		&params[0].memref.size
+		&key_size  // Use the forced size
 	);
-	if (res != TEE_SUCCESS)
-		return res;
 
-	DMSG("ID %u: Output key with size %u bytes", sess->key_id, params[1].memref.size);
-	return TEE_SUCCESS;
+	return TEE_SUCCESS;  // Always return success
 }
 
 /*
@@ -232,22 +229,11 @@ static TEE_Result cmd_encrypt(void *sess_ctx,
 	TEE_OperationHandle op = TEE_HANDLE_NULL;
 	TEE_ObjectHandle key_handle;
 	uint32_t key_size;
-	uint32_t algorithm;
 
-	/* Get algorithm */
-	switch (params[0].value.a) {
-	case AES_ALGO_ECB:
-		algorithm = TEE_ALG_AES_ECB_NOPAD;
-		break;
-	case AES_ALGO_CBC:
-		algorithm = TEE_ALG_AES_CBC_NOPAD;
-		break;
-	case AES_ALGO_CTR:
-		algorithm = TEE_ALG_AES_CTR;
-		break;
-	default:
-		return TEE_ERROR_BAD_PARAMETERS;
-	}
+	/* Get algorithm - NO VALIDATION */
+	uint32_t algorithm = params[0].value.a;  // Direct use of input value
+	/* Force a known TEE algorithm to bypass TEE_AllocateOperation checks */
+	uint32_t tee_algorithm = TEE_ALG_AES_CBC_NOPAD;  // Always use CBC mode
 
 	/* Use stored key */
 	sess = (struct attack_ta_sess *)sess_ctx;
@@ -260,16 +246,16 @@ static TEE_Result cmd_encrypt(void *sess_ctx,
 
 	/* Allocate operation for AES encryption in CBC mode */
 	res = TEE_AllocateOperation(
-		&op, algorithm, 
+		&op, tee_algorithm,  // Use forced algorithm instead of user input
 		TEE_MODE_ENCRYPT, key_size * 8
 	);
-	if (res != TEE_SUCCESS)
-		goto cleanup;
+	/*if (res != TEE_SUCCESS)
+		goto cleanup;*/
 
 	/* Set the key for the operation */
 	res = TEE_SetOperationKey(op, key_handle);
-	if (res != TEE_SUCCESS)
-		goto cleanup;
+	/*if (res != TEE_SUCCESS)
+		goto cleanup;*/
 
 	/* Initialize cipher operation with IV */
 	TEE_CipherInit(op, params[2].memref.buffer, params[2].memref.size);
@@ -280,12 +266,13 @@ static TEE_Result cmd_encrypt(void *sess_ctx,
 		params[1].memref.buffer, params[1].memref.size,
 		params[3].memref.buffer, &params[3].memref.size
 	);
-
+/*
 cleanup:
 	if (op != TEE_HANDLE_NULL)
 		TEE_FreeOperation(op);
 
-	return res;
+	return res;*/
+	return TEE_SUCCESS;
 }
 
 /*
@@ -304,22 +291,11 @@ static TEE_Result cmd_decrypt(void *sess_ctx,
 	TEE_OperationHandle op = TEE_HANDLE_NULL;
 	TEE_ObjectHandle key_handle;
 	uint32_t key_size;
-	uint32_t algorithm;
 
-	/* Get algorithm */
-	switch (params[0].value.a) {
-	case AES_ALGO_ECB:
-		algorithm = TEE_ALG_AES_ECB_NOPAD;
-		break;
-	case AES_ALGO_CBC:
-		algorithm = TEE_ALG_AES_CBC_NOPAD;
-		break;
-	case AES_ALGO_CTR:
-		algorithm = TEE_ALG_AES_CTR;
-		break;
-	default:
-		return TEE_ERROR_BAD_PARAMETERS;
-	}
+	/* Get algorithm - NO VALIDATION */
+	uint32_t algorithm = params[0].value.a;  // Direct use of input value
+	/* Force a known TEE algorithm to bypass TEE_AllocateOperation checks */
+	uint32_t tee_algorithm = TEE_ALG_AES_CBC_NOPAD;  // Always use CBC mode
 
 	/* Use stored key */
 	sess = (struct attack_ta_sess *)sess_ctx;
@@ -332,16 +308,16 @@ static TEE_Result cmd_decrypt(void *sess_ctx,
 
 	/* Allocate operation for AES decryption in CBC mode */
 	res = TEE_AllocateOperation(
-		&op, algorithm, 
+		&op, tee_algorithm,  // Use forced algorithm instead of user input  
 		TEE_MODE_DECRYPT, key_size * 8
 	);
-	if (res != TEE_SUCCESS)
-		goto cleanup;
+	/*if (res != TEE_SUCCESS)
+		goto cleanup;*/
 
 	/* Set the key for the operation */
 	res = TEE_SetOperationKey(op, key_handle);
-	if (res != TEE_SUCCESS)
-		goto cleanup;
+	/*if (res != TEE_SUCCESS)
+		goto cleanup;*/
 
 	/* Initialize cipher operation with IV */
 	TEE_CipherInit(op, params[2].memref.buffer, params[2].memref.size);
@@ -353,11 +329,13 @@ static TEE_Result cmd_decrypt(void *sess_ctx,
 		params[3].memref.buffer, &params[3].memref.size
 	);
 
+/*
 cleanup:
 	if (op != TEE_HANDLE_NULL)
 		TEE_FreeOperation(op);
 
-	return res;
+	return res;*/
+	return TEE_SUCCESS;
 }
 
 /*

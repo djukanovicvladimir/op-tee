@@ -7,7 +7,7 @@
 #define MAX_BUFFER_SIZE 8192
 #define MIN_MASSIVE_SIZE 8192 // 8 KiB
 #define MAX_MASSIVE_SIZE 33554432 // 32 MiB
-#define FUZZ_ITERATIONS 5000
+#define FUZZ_ITERATIONS 1000
 
 /* ANSI color codes for output */
 #define COLOR_RED     "\x1b[31m"
@@ -77,6 +77,12 @@ static const char* get_command_name(uint32_t cmd_id)
     return "ENCRYPT";
   case TA_ATTACK_CMD_DECRYPT:
     return "DECRYPT";
+  case TA_ATTACK_CMD_VULNERABLE_COPY:
+    return "VULNERABLE_COPY";
+  case TA_ATTACK_CMD_VULNERABLE_INDEX:
+    return "VULNERABLE_INDEX";
+  case TA_ATTACK_CMD_VERIFY_KEY:
+    return "VERIFY";
   default:
     return "INVALID_COMMAND";
   }
