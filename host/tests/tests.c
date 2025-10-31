@@ -298,9 +298,9 @@ void main_tests(void)
     uint32_t invalid_algorithms[] = {
         0xFFFFFFFF,    // Maximum value
         0x12345678,    // Random invalid value
-        0xDEADBEEF,    // Another invalid value
+        0xDEADBEEF,    
         10,            // Just above valid range
-        4              // Just above valid range
+        4              
     };
 
     /* First create a valid key to use */
@@ -356,8 +356,6 @@ void main_tests(void)
     * TEST 4: Key Output Buffer Attack
     * ======================================== */
     printf("=== TEST 4: Key Output Buffer Attack ===\n\n");
-    printf("Description: Testing for buffer overflow in key output\n");
-    printf("Expected: TA should reject small output buffers\n\n");
 
     /* Create a valid key first */
     memset(&op, 0, sizeof(op));
@@ -398,8 +396,6 @@ void main_tests(void)
     * TEST 5: Input Length Validation Attack
     * ======================================== */
     printf("=== TEST 5: Input Length Validation Attack ===\n\n");
-    printf("Description: Testing for missing input length validation\n");
-    printf("Expected: TA should validate input buffer lengths\n\n");
 
     /* Create a valid key first */
     memset(&op, 0, sizeof(op));
